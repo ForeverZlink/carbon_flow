@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\CarbonEngine.Core\CarbonEngine.Core.csproj" />
+    <ProjectReference Include="..\CarbonEngine.Core\CarbonEngine.Core.csproj" />
   </ItemGroup>
 
 </Project>

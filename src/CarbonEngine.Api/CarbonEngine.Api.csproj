@@ -1,9 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\CarbonEngine.Infrastructure\CarbonEngine.Infrastructure.csproj" />
     <ProjectReference Include="..\CarbonEngine.Core\CarbonEngine.Core.csproj" />
     <ProjectReference Include="..\CarbonEngine.Fiscal\CarbonEngine.Fiscal.csproj" />
+    <ProjectReference Include="..\CarbonEngine.Infrastructure\CarbonEngine.Infrastructure.csproj" />
     <ProjectReference Include="..\CarbonEngine.Intelligence\CarbonEngine.Intelligence.csproj" />
   </ItemGroup>
 

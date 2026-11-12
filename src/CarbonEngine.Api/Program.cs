@@ -1,6 +1,8 @@
 using CarbonEngine.Api.Endpoints;
 using CarbonEngine.Api.Hubs;
 using CarbonEngine.Api.Pipelines;
+using CarbonEngine.Core;
+using CarbonEngine.Fiscal.Parses;
 using CarbonEngine.Infrastructure;
 using Microsoft.OpenApi.Models;
 
@@ -24,7 +26,7 @@ builder.Services.AddHttpLogging(logging =>
 
 builder.Services.AddSingleton<IFiscalIngestionQueue>(_ => new FiscalIngestionQueue(capacity: 10_000));
 builder.Services.AddHostedService<FiscalIngestionWorker>();
-
+builder.Services.AddSingleton<IFiscalDocumentParser, FiscalDocumentParser>();
 builder.Services.AddSignalR();
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>

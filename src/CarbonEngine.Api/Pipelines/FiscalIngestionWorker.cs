@@ -1,5 +1,7 @@
 ﻿using CarbonEngine.Api.Hubs;
+using CarbonEngine.Core;
 using CarbonEngine.Core.Domain;
+using CarbonEngine.Fiscal.Parses;
 using CarbonEngine.Infrastructure;
 using Microsoft.AspNetCore.SignalR;
 
@@ -11,6 +13,8 @@ public class FiscalIngestionWorker : BackgroundService
     private readonly IHubContext<IngestionHub> _hubContext;
     private readonly ILogger<FiscalIngestionWorker> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IFiscalDocumentParser _fiscalDocumentParser;
+
 
     // Métricas por lote em memória para telemetria (loteId -> status)
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, LoteProgressTracker> _trackers = new();
@@ -19,12 +23,14 @@ public class FiscalIngestionWorker : BackgroundService
         IFiscalIngestionQueue queue,
         IHubContext<IngestionHub> hubContext,
         ILogger<FiscalIngestionWorker> logger,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        IFiscalDocumentParser fiscalDocumentParser)
     {
         _queue = queue;
         _hubContext = hubContext;
         _logger = logger;
         _scopeFactory = scopeFactory;
+        _fiscalDocumentParser = fiscalDocumentParser;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -62,7 +68,7 @@ public class FiscalIngestionWorker : BackgroundService
 
         var tracker = _trackers.GetOrAdd(item.LoteId, _ => new LoteProgressTracker());
         var (processados, totalCo2) = tracker.Incrementar(co2CalculadoDestaNota);
-
+        _fiscalDocumentParser.Parse(item.Content);
         await _hubContext.Clients.Group(item.LoteId.ToString()).SendAsync("ProgressUpdate", new
         {
             loteId = item.LoteId,

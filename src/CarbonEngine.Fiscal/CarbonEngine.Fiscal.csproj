@@ -1,6 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
+    <PackageReference Include="Zeus.Net.CTe" Version="2026.9.24.1416" />
+    <PackageReference Include="Zeus.Net.NFe.NFCe" Version="2026.9.24.1416" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CarbonEngine.Core\CarbonEngine.Core.csproj" />
   </ItemGroup>
 
