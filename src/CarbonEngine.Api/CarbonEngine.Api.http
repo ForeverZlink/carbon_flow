@@ -1,0 +1,6 @@
+@CarbonEngine.Api_HostAddress = http://localhost:5250
+
+GET {{CarbonEngine.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

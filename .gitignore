@@ -1,0 +1,53 @@
+# Build e artefatos de compilação
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Ll]og/
+[Ll]ogs/
+
+# Arquivos de usuário e cache das IDEs (Visual Studio, Rider, VS Code)
+.vs/
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# NuGet e pacotes
+*.nupkg
+*.snupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Testes e cobertura de código
+[Tt]est[Rr]esult*/
+[Bb]uild[Ll]og.*
+*.trx
+*.coverage
+*.coveragexml
+
+# Segredos e variáveis locais (não suba senhas ou connection strings!)
+appsettings.Development.json
+appsettings.Local.json
+.env
+*.pfx
+*.key
+
+# Lixo de Sistema Operacional
+.DS_Store
+Thumbs.db

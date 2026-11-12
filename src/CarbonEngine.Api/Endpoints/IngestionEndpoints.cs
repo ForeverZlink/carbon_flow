@@ -1,0 +1,123 @@
+﻿using System.IO.Compression;
+using CarbonEngine.Core.Domain;
+using CarbonEngine.Infrastructure;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CarbonEngine.Api.Endpoints;
+
+public static class IngestionEndpoints
+{
+    private const long MaxUploadBytes = 200L * 1024 * 1024;        // tamanho do .zip
+    private const long MaxEntryBytes = 5L * 1024 * 1024;           // por XML descompactado
+    private const long MaxTotalBytes = 500L * 1024 * 1024;         // soma descompactada
+    private const int MaxEntries = 50_000;
+
+    public static void MapIngestionEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/ingestao/upload-zip", async (
+            IFormFile? file,
+            [FromForm] Guid? loteId,
+            [FromServices] IFiscalIngestionQueue queue,
+            CancellationToken ct) =>
+        {
+            if (file is null || file.Length == 0)
+                return Results.BadRequest(new { error = "Arquivo ZIP não fornecido." });
+
+            if (!file.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "O arquivo deve ser um .ZIP contendo XMLs fiscais." });
+
+            // O cliente pode gerar o loteId, entrar no grupo do SignalR e só depois subir o arquivo
+            var lote = loteId is { } id && id != Guid.Empty ? id : Guid.NewGuid();
+
+            int enfileirados = 0;
+            int ignorados = 0;
+            long totalBytes = 0;
+
+            try
+            {
+                await using var stream = file.OpenReadStream();
+                using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+
+                if (archive.Entries.Count > MaxEntries)
+                    return Results.BadRequest(new { error = $"ZIP com entradas demais (máx. {MaxEntries})." });
+
+                foreach (var entry in archive.Entries)
+                {
+                    ct.ThrowIfCancellationRequested();
+
+                    if (!IsXmlValido(entry))
+                    {
+                        ignorados++;
+                        continue;
+                    }
+
+                    if (entry.Length > MaxEntryBytes)
+                        return Results.BadRequest(new { error = $"'{entry.FullName}' excede {MaxEntryBytes / 1024 / 1024} MB." });
+
+                    // Lê limitando o que realmente é descompactado (entry.Length pode mentir)
+                    var content = await ReadLimitedAsync(entry, MaxEntryBytes, ct);
+
+                    totalBytes += content.Length;
+                    if (totalBytes > MaxTotalBytes)
+                        return Results.BadRequest(new { error = "Conteúdo descompactado excede o limite do lote." });
+
+                    // Channel bounded: se o worker estiver lento, aqui espera (backpressure)
+                    await queue.EnqueueAsync(new FiscalXmlItem(
+                        LoteId: lote,
+                        FileName: entry.FullName,
+                        Content: content), ct);
+
+                    enfileirados++;
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                return Results.BadRequest(new { error = $"ZIP inválido ou corrompido: {ex.Message}" });
+            }
+
+            if (enfileirados == 0)
+                return Results.BadRequest(new { error = "Nenhum XML encontrado no ZIP." });
+
+            return Results.Accepted($"/api/v1/ingestao/lotes/{lote}", new
+            {
+                loteId = lote,
+                totalEnfileirados = enfileirados,
+                ignorados,
+                mensagem = "Lote recebido. Conecte ao SignalR para telemetria em tempo real."
+            });
+        })
+        .DisableAntiforgery()
+        .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes))
+        .WithMetadata(new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxUploadBytes });
+    }
+
+    private static bool IsXmlValido(ZipArchiveEntry entry)
+    {
+        if (string.IsNullOrEmpty(entry.Name)) return false; // diretório
+        if (entry.FullName.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)) return false;
+        if (entry.Name.StartsWith("._", StringComparison.Ordinal)) return false;
+        if (entry.Length == 0) return false;
+        return entry.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<byte[]> ReadLimitedAsync(ZipArchiveEntry entry, long limit, CancellationToken ct)
+    {
+        await using var entryStream = entry.Open();
+        using var ms = new MemoryStream((int)Math.Min(entry.Length, limit));
+
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+
+        while ((read = await entryStream.ReadAsync(buffer, ct)) > 0)
+        {
+            total += read;
+            if (total > limit)
+                throw new InvalidDataException($"'{entry.FullName}' excede o limite descompactado.");
+            ms.Write(buffer, 0, read);
+        }
+
+        return ms.ToArray();
+    }
+}

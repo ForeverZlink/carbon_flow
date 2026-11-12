@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="CarbonEngine.Infrastructure/CarbonEngine.Infrastructure.csproj" Id="81b062c7-9ba7-41e5-980d-9500596801ef" />
+    <Project Path="src/CarbonEngine.Api/CarbonEngine.Api.csproj" />
+    <Project Path="src/CarbonEngine.Core/CarbonEngine.Core.csproj" />
+    <Project Path="src/CarbonEngine.Fiscal/CarbonEngine.Fiscal.csproj" />
+    <Project Path="src/CarbonEngine.Intelligence/CarbonEngine.Intelligence.csproj" />
+  </Folder>
+</Solution>
