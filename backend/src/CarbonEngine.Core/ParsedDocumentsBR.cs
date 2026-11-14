@@ -45,7 +45,11 @@ public record ParsedNfe55(
     NfeActorRaw? dest,
     int modFrete,
     IReadOnlyList<NfeVolRaw> vol,
-    IReadOnlyList<NfeItemRaw> prod
+    IReadOnlyList<NfeItemRaw> prod,
+    int finNFe,
+    string infCpl,
+    string infAdFisco,
+    int cStat
 ) : ParsedFiscalDocument(TypeDocumentBR.NFE55, AccessKey, dhEmi, emit.CnpjCpf ?? string.Empty);
 
 // Retorno específico do CT-e (modelo 57)

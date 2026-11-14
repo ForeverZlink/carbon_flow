@@ -50,7 +50,19 @@ namespace CarbonEngine.Fiscal.Engine
                 return null;
             }
 
-            var accessKey = nfeProc!.protNFe?.infProt?.chNFe
+            var infProt = nfeProc?.protNFe?.infProt;
+            int? cStat = infProt?.cStat;
+
+            if (cStat is not (100 or 150))
+            {
+                logger.LogWarning(
+                    "NF-e {NumeroNF} com cStat={CStat} ({Motivo}). Verifique se a nota está cancelada, denegada ou sem protocolo.",
+                    ide.nNF,
+                    cStat?.ToString() ?? "N/A",
+                    infProt?.xMotivo ?? "Sem protocolo");
+            }
+
+            var accessKey = infProt?.chNFe
                             ?? infNFe.Id?.Replace("NFe", string.Empty, StringComparison.OrdinalIgnoreCase)
                             ?? string.Empty;
 
@@ -61,8 +73,8 @@ namespace CarbonEngine.Fiscal.Engine
 
             var emit = ExtractEmit(infNFe.emit);
             var dest = ExtractDest(infNFe.dest);
-            var volumes = ExtractVolumes(nfeProc);
-            var items = ExtractProducts(nfeProc);
+            var volumes = ExtractVolumes(nfeProc!);
+            var items = ExtractProducts(nfeProc!);
 
             int modFrete = (int)(infNFe.transp?.modFrete ?? 0);
 
@@ -76,13 +88,18 @@ namespace CarbonEngine.Fiscal.Engine
                 dest: dest,
                 modFrete: modFrete,
                 vol: volumes,
-                prod: items
+                prod: items,
+                finNFe: (int)ide.finNFe,
+                infCpl: infNFe.infAdic?.infCpl,
+                infAdFisco: infNFe.infAdic?.infAdFisco,
+                cStat: cStat ?? 0
             );
 
             logger.LogInformation(
-                "NF-e {NumeroNF} (Chave: {ChaveNFe}) processada. Itens: {QtdItens}, Volumes: {QtdVol}.",
+                "NF-e {NumeroNF} (Chave: {ChaveNFe}, cStat: {CStat}) processada. Itens: {QtdItens}, Volumes: {QtdVol}.",
                 parsedNfe.nNF,
                 parsedNfe.AccessKey,
+                parsedNfe.cStat,
                 items.Count,
                 volumes.Count);
 
