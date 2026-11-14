@@ -1,0 +1,60 @@
+# Dependências Node / Frontend
+node_modules/
+.pnp
+.pnp.js
+
+# Build e Cache do Vite / TypeScript
+dist/
+dist-ssr/
+build/
+.vite/
+*.tsbuildinfo
+
+# Variáveis de Ambiente e Segredos
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Certificados Digitais ICP-Brasil / SEFAZ (NUNCA versionar!)
+*.pfx
+*.p12
+*.cer
+*.pem
+*.key
+
+# Lotes de XML reais de clientes / relatórios exportados localmente
+lotes_reais/
+xml_privados/
+*.xlsx
+*.pdf
+
+# Backend .NET / C# (caso usado na raiz do monorepo CarbonEngine)
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Logs e Diagnósticos
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Editores / IDEs e Sistema Operacional
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~
+
