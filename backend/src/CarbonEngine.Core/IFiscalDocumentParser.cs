@@ -4,10 +4,9 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace CarbonEngine.Core
+namespace CarbonEngine.Core;
+
+public interface IFiscalDocumentParser
 {
-    public interface IFiscalDocumentParser
-    {
-        void Parse(byte[] xmlBytes);
-    }
+    ParsedFiscalDocument? Parse(byte[] xmlBytes);
 }
