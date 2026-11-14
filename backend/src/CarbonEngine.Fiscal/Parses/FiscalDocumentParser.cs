@@ -1,75 +1,62 @@
 ﻿using CarbonEngine.Core;
-using CTe.Classes;
-using CTe.Utils.CTe;
-using DFe.Utils;
+using CarbonEngine.Fiscal.Interfaces;
 using Microsoft.Extensions.Logging;
-using NFe.Classes;
-using System.IO;
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-
+using CarbonEngine.Fiscal;
 namespace CarbonEngine.Fiscal.Parses;
 
-public class FiscalDocumentParser : IFiscalDocumentParser
+public sealed class FiscalDocumentParser : IFiscalDocumentParser
 {
     private readonly ILogger<FiscalDocumentParser> _logger;
+    private readonly IReadOnlyDictionary<TypeDocumentBR, IFiscalDocumentEngine> _engines;
+
     public FiscalDocumentParser(
-        ILogger<FiscalDocumentParser> logger
-    )
+        ILogger<FiscalDocumentParser> logger,
+        IEnumerable<IFiscalDocumentEngine> engines)
     {
-        _logger = logger;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _engines = engines.ToDictionary(e => e.SupportedType);
     }
-    private TypeDocumentBR GetTypeDocumentBR(byte[] xmlBytes)
-    {
-        _logger.LogInformation("teste");
-        var header = Encoding.UTF8.GetString(xmlBytes, 0, Math.Min(xmlBytes.Length, 300));
-        var typeDocument = new TypeDocumentBR();
-        if (header.Contains("<nfeProc") || header.Contains("<NFe"))
-        {
-            typeDocument = TypeDocumentBR.NFE55;
 
-            // TODO: Mapear para seu objeto de retorno
-        }
-        else if (header.Contains("<cteProc") || header.Contains("<CTe"))
-        {
-            typeDocument = TypeDocumentBR.CTE57;
-
-            // TODO: Mapear para seu objeto de retorno
-        }
-        return typeDocument;
-    }
-    public void Parse(byte[] xmlBytes)
+    public ParsedFiscalDocument? Parse(byte[] xmlBytes)
     {
         if (xmlBytes is null || xmlBytes.Length == 0)
-            return;
-
-        // Espia apenas os primeiros 300 bytes para identificar o documento
-        TypeDocumentBR typeDocument = GetTypeDocumentBR(xmlBytes);
-        switch (typeDocument)
         {
-            case TypeDocumentBR.CTE57:
-                {
-                    var xmlString = Encoding.UTF8.GetString(xmlBytes);
-                    var cteProc = new cteProc().CarregarDeXmlString(xmlString);
-
-                    var chave = cteProc?.protCTe?.infProt?.chCTe;
-                    var pesoEmKg = cteProc?.CTe?.infCte?.infCTeNorm?.infCarga?.infQ?
-                        .Where(q => q.cUnid == CTe.Classes.Informacoes.Tipos.cUnid.KG)
-                        .Sum(q => q.qCarga) ?? 0m;
-
-                }
-                break;
-            case TypeDocumentBR.NFE55:
-                {
-                    using var ms = new MemoryStream(xmlBytes);
-                    using var reader = new StreamReader(ms, Encoding.UTF8);
-
-                    var nfeProc = new nfeProc().CarregardeStream(reader);
-
-                    var chave = nfeProc?.protNFe?.infProt?.chNFe;
-                    var pesoBruto = nfeProc?.NFe?.infNFe?.transp?.vol?.FirstOrDefault()?.pesoB ?? 0m;
-                }
-                break;
+            _logger.LogWarning("Payload XML vazio recebido no FiscalDocumentParser.");
+            return null;
         }
+
+        var typeDocument = GetTypeDocumentBR(xmlBytes);
+
+        if (!_engines.TryGetValue(typeDocument, out var engine))
+        {
+            _logger.LogWarning("Tipo de documento fiscal não suportado ou não identificado ({DocumentType}).", typeDocument);
+            return null;
+        }
+
+        return engine.Parse(xmlBytes);
+    }
+
+    private static TypeDocumentBR GetTypeDocumentBR(byte[] xmlBytes)
+    {
+        // 512 bytes garante leitura da tag raiz mesmo com BOM + cabeçalho <?xml encoding="utf-8"?> longo
+        var header = Encoding.UTF8.GetString(xmlBytes, 0, Math.Min(xmlBytes.Length, 512));
+
+        if (header.Contains("<nfeProc", StringComparison.OrdinalIgnoreCase) ||
+            header.Contains("<NFe", StringComparison.OrdinalIgnoreCase))
+        {
+            return TypeDocumentBR.NFE55;
+        }
+
+        if (header.Contains("<cteProc", StringComparison.OrdinalIgnoreCase) ||
+            header.Contains("<CTe", StringComparison.OrdinalIgnoreCase))
+        {
+            return TypeDocumentBR.CTE57;
+        }
+
+        return default; // Ou TypeDocumentBR.Unknown, se você tiver esse valor no enum
     }
 }
