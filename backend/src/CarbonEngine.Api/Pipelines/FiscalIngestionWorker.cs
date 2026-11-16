@@ -1,8 +1,10 @@
-﻿using CarbonEngine.Api.Hubs;
+﻿using System.Collections.Concurrent;
+using CarbonEngine.Api.Hubs;
 using CarbonEngine.Core;
 using CarbonEngine.Core.Domain;
-using CarbonEngine.Fiscal.Parses;
+using CarbonEngine.Fiscal.Interfaces;
 using CarbonEngine.Infrastructure;
+using CarbonEngine.Infrastructure.Repositories;
 using Microsoft.AspNetCore.SignalR;
 
 namespace CarbonEngine.Api.Pipelines;
@@ -15,9 +17,8 @@ public class FiscalIngestionWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IFiscalDocumentParser _fiscalDocumentParser;
 
-
     // Métricas por lote em memória para telemetria (loteId -> status)
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, LoteProgressTracker> _trackers = new();
+    private static readonly ConcurrentDictionary<Guid, LoteProgressTracker> _trackers = new();
 
     public FiscalIngestionWorker(
         IFiscalIngestionQueue queue,
@@ -37,7 +38,6 @@ public class FiscalIngestionWorker : BackgroundService
     {
         _logger.LogInformation("FiscalIngestionWorker iniciado. Aguardando XMLs no Channel...");
 
-        // Consome em streaming do Channel com grau de paralelismo controlado
         await Parallel.ForEachAsync(
             _queue.ReadAllAsync(stoppingToken),
             new ParallelOptions
@@ -53,7 +53,7 @@ public class FiscalIngestionWorker : BackgroundService
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Erro ao processar arquivo {File} do Lote {LoteId}", xmlItem.FileName, xmlItem.LoteId);
+                    _logger.LogError(ex, "Erro crítico ao processar arquivo {File} do Lote {LoteId}", xmlItem.FileName, xmlItem.LoteId);
                 }
             });
     }
@@ -61,36 +61,83 @@ public class FiscalIngestionWorker : BackgroundService
     private async Task ProcessarItemAsync(FiscalXmlItem item, CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IFiscalDocumentRepository>();
 
-        // Simulação do pipeline de cálculo (Parser -> Regra Fiscal -> Fator -> Salva no banco)
-        // Aqui você injeta seu IFiscalParser e ICarbonEngineService do DI
-        decimal co2CalculadoDestaNota = 14.85m;
+        // 1. Parse do XML (nunca retorna null)
+        var result = _fiscalDocumentParser.Parse(item.Content);
 
+        // 2. Persiste desativando versão anterior caso a AccessKey já exista
+        var ingestResult = await repository.SaveWithHistoryAsync(result, ct);
+
+        // 3. Roteamento de regra de negócio para documentos válidos
+        decimal co2CalculadoDestaNota = 0m;
+
+        if (result.IsSuccess)
+        {
+            co2CalculadoDestaNota = result switch
+            {
+                ParsedNfe55 nfe => ProcessarRegraNfe(nfe),
+                ParsedCte57 cte => ProcessarRegraCte(cte),
+                _ => 0m
+            };
+        }
+
+        // 4. Atualiza contadores do lote e notifica front-end via SignalR
         var tracker = _trackers.GetOrAdd(item.LoteId, _ => new LoteProgressTracker());
-        var (processados, totalCo2) = tracker.Incrementar(co2CalculadoDestaNota);
-        _fiscalDocumentParser.Parse(item.Content);
+        var (processados, falhas, substituidos, totalCo2) = tracker.Incrementar(
+            co2: co2CalculadoDestaNota,
+            isFalha: !result.IsSuccess,
+            isSubstituido: ingestResult.ReplacedPrevious);
+
         await _hubContext.Clients.Group(item.LoteId.ToString()).SendAsync("ProgressUpdate", new
         {
             loteId = item.LoteId,
             processados,
+            falhas,
+            substituidos,
             co2AcumuladoKg = totalCo2,
-            ultimoArquivo = item.FileName
+            ultimoArquivo = item.FileName,
+            tipoDocumento = result.DocumentType.ToString(),
+            status = result.Status.ToString(),
+            chaveAcesso = result.AccessKey,
+            substituido = ingestResult.ReplacedPrevious
         }, cancellationToken: ct);
+    }
+
+    // Gancho limpo para você plugar o cálculo de impacto de NF-e (venda finNFe=1 vs devolução finNFe=4)
+    private static decimal ProcessarRegraNfe(ParsedNfe55 nfe)
+    {
+        // TODO: Chamar seu serviço de cálculo de pegada embutida / devolução
+        return 14.85m;
+    }
+
+    // Gancho limpo para você plugar o cálculo de frete / frete morto do CT-e
+    private static decimal ProcessarRegraCte(ParsedCte57 cte)
+    {
+        // TODO: Chamar seu serviço de emissão logística (qCargaKg * distância * fator)
+        return 32.40m;
     }
 
     private sealed class LoteProgressTracker
     {
         private int _processados;
+        private int _falhas;
+        private int _substituidos;
         private decimal _totalCo2;
         private readonly object _lock = new();
 
-        public (int Processados, decimal TotalCo2Kg) Incrementar(decimal co2)
+        public (int Processados, int Falhas, int Substituidos, decimal TotalCo2Kg) Incrementar(
+            decimal co2,
+            bool isFalha,
+            bool isSubstituido)
         {
             lock (_lock)
             {
                 _processados++;
+                if (isFalha) _falhas++;
+                if (isSubstituido) _substituidos++;
                 _totalCo2 += co2;
-                return (_processados, _totalCo2);
+                return (_processados, _falhas, _substituidos, _totalCo2);
             }
         }
     }
