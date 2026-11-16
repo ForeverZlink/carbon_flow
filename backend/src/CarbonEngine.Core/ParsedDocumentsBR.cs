@@ -1,11 +1,44 @@
 ﻿namespace CarbonEngine.Core;
 
+public enum FiscalParseStatus
+{
+    Success = 1,
+    EmptyPayload = 2,
+    DeserializationError = 3,
+    InvalidStructure = 4,
+    IgnoredDocumentType = 5
+}
+
 public abstract record ParsedFiscalDocument(
     TypeDocumentBR DocumentType,
     string AccessKey,
     DateTimeOffset IssuedAt,
-    string IssuerCnpj
-);
+    string IssuerCnpj,
+    FiscalParseStatus Status = FiscalParseStatus.Success,
+    string? ProcessingMessage = null,
+    string? ErrorMessage = null
+)
+{
+    public bool IsSuccess => Status == FiscalParseStatus.Success;
+}
+
+/// <summary>
+/// Retornado pelas engines quando o XML falha na leitura, desserialização ou validação estrutural.
+/// </summary>
+public sealed record FailedFiscalDocument(
+    TypeDocumentBR DocumentType,
+    FiscalParseStatus Status,
+    string ProcessingMessage,
+    string ErrorMessage,
+    string AccessKey = ""
+) : ParsedFiscalDocument(
+    DocumentType,
+    AccessKey,
+    IssuedAt: default,
+    IssuerCnpj: string.Empty,
+    Status: Status,
+    ProcessingMessage: ProcessingMessage,
+    ErrorMessage: ErrorMessage);
 
 public record NfeActorRaw(
     string? CnpjCpf,
@@ -31,7 +64,8 @@ public record NfeItemRaw(
     int CFOP,
     string uCom,
     decimal qCom,
-    decimal vProd
+    decimal vProd,
+    string? cEAN
 );
 
 // Retorno específico da NF-e (modelo 55)
@@ -49,20 +83,49 @@ public record ParsedNfe55(
     int finNFe,
     string infCpl,
     string infAdFisco,
-    int cStat
-) : ParsedFiscalDocument(TypeDocumentBR.NFE55, AccessKey, dhEmi, emit.CnpjCpf ?? string.Empty);
+    int cStat,
+    IReadOnlyList<string> ChavesNFeReferenciadas,
+    FiscalParseStatus Status = FiscalParseStatus.Success,
+    string? ProcessingMessage = null,
+    string? ErrorMessage = null
+
+) : ParsedFiscalDocument(
+    TypeDocumentBR.NFE55,
+    AccessKey,
+    dhEmi,
+    emit.CnpjCpf ?? string.Empty,
+    Status,
+    ProcessingMessage,
+    ErrorMessage);
 
 // Retorno específico do CT-e (modelo 57)
 public record ParsedCte57(
     string AccessKey,
     DateTimeOffset dhEmi,
-    string emitCNPJ,
+    int tpCTe,
+    int tpServ,
+    int? Toma,
+    string emitDoc,
+    string remDoc,
+    string destDoc,
     string cMunIni,
     string UfIni,
     string cMunFim,
     string UfFim,
+    string proPred,
+    decimal vCarga,
     decimal qCargaKg,
     decimal vTPrest,
     int modal,
-    IReadOnlyList<string> ChavesNFe
-) : ParsedFiscalDocument(TypeDocumentBR.CTE57, AccessKey, dhEmi, emitCNPJ);
+    IReadOnlyList<string> ChavesNFe,
+    FiscalParseStatus Status = FiscalParseStatus.Success,
+    string? ProcessingMessage = null,
+    string? ErrorMessage = null
+) : ParsedFiscalDocument(
+    TypeDocumentBR.CTE57,
+    AccessKey,
+    dhEmi,
+    emitDoc,
+    Status,
+    ProcessingMessage,
+    ErrorMessage);
