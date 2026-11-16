@@ -4,9 +4,12 @@ using Microsoft.Extensions.Logging;
 using NFe.Classes;
 using NFe.Classes.Informacoes.Destinatario;
 using NFe.Classes.Informacoes.Emitente;
+using NFe.Classes.Informacoes.Identificacao;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace CarbonEngine.Fiscal.Engine
@@ -15,95 +18,149 @@ namespace CarbonEngine.Fiscal.Engine
     {
         public TypeDocumentBR SupportedType => TypeDocumentBR.NFE55;
 
-        public ParsedFiscalDocument? Parse(byte[] xmlBytes)
+        public ParsedFiscalDocument Parse(byte[] xmlBytes)
         {
             if (xmlBytes is null || xmlBytes.Length == 0)
             {
                 logger.LogWarning("Payload XML vazio recebido na NFE55Engine.");
-                return null;
+                return new FailedFiscalDocument(
+                    SupportedType,
+                    FiscalParseStatus.EmptyPayload,
+                    ProcessingMessage: "Arquivo XML vazio.",
+                    ErrorMessage: "Payload XML nulo ou com 0 bytes recebido na NFE55Engine.");
             }
 
             nfeProc? nfeProc;
             try
             {
-                using var ms = new MemoryStream(xmlBytes);
-                using var reader = new StreamReader(ms, Encoding.UTF8);
-                nfeProc = new nfeProc().CarregardeStream(reader);
+                var xmlString = Encoding.UTF8.GetString(xmlBytes).TrimStart('\uFEFF');
+                nfeProc = new nfeProc().CarregarDeXmlString(xmlString);
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Falha ao desserializar o XML de NF-e 55 ({ByteCount} bytes).", xmlBytes.Length);
-                return null;
+                return new FailedFiscalDocument(
+                    SupportedType,
+                    FiscalParseStatus.DeserializationError,
+                    ProcessingMessage: "XML inválido ou corrompido.",
+                    ErrorMessage: $"Erro de desserialização ({xmlBytes.Length} bytes): {ex.Message}");
             }
 
             var infNFe = nfeProc?.NFe?.infNFe;
             if (infNFe is null)
             {
                 logger.LogWarning("Estrutura infNFe ausente ou inválida. Abortando extração.");
-                return null;
+                return new FailedFiscalDocument(
+                    SupportedType,
+                    FiscalParseStatus.InvalidStructure,
+                    ProcessingMessage: "Estrutura da NF-e inválida.",
+                    ErrorMessage: "Tag raiz <infNFe> ausente ou nula após desserialização.");
             }
 
             var ide = infNFe.ide;
             if (ide is null)
             {
                 logger.LogWarning("Tag <ide> não encontrada na NF-e.");
-                return null;
+                return new FailedFiscalDocument(
+                    SupportedType,
+                    FiscalParseStatus.InvalidStructure,
+                    ProcessingMessage: "Identificação da NF-e ausente.",
+                    ErrorMessage: "Tag <ide> não encontrada dentro de <infNFe>.");
             }
 
             var infProt = nfeProc?.protNFe?.infProt;
             int? cStat = infProt?.cStat;
 
-            if (cStat is not (100 or 150))
-            {
-                logger.LogWarning(
-                    "NF-e {NumeroNF} com cStat={CStat} ({Motivo}). Verifique se a nota está cancelada, denegada ou sem protocolo.",
-                    ide.nNF,
-                    cStat?.ToString() ?? "N/A",
-                    infProt?.xMotivo ?? "Sem protocolo");
-            }
-
             var accessKey = infProt?.chNFe
                             ?? infNFe.Id?.Replace("NFe", string.Empty, StringComparison.OrdinalIgnoreCase)
                             ?? string.Empty;
-
-            if (string.IsNullOrWhiteSpace(accessKey))
-            {
-                logger.LogWarning("Chave de acesso não encontrada na NF-e {NumeroNF}.", ide.nNF);
-            }
 
             var emit = ExtractEmit(infNFe.emit);
             var dest = ExtractDest(infNFe.dest);
             var volumes = ExtractVolumes(nfeProc!);
             var items = ExtractProducts(nfeProc!);
+            var referencedKeys = ExtractReferencedNfeKeys(ide.NFref);
 
             int modFrete = (int)(infNFe.transp?.modFrete ?? 0);
 
+            var status = FiscalParseStatus.Success;
+            string? processingMessage = "NF-e 55 processada com sucesso.";
+            string? errorMessage = null;
+
+            if (cStat is not (100 or 150))
+            {
+                status = FiscalParseStatus.IgnoredDocumentType;
+                processingMessage = $"NF-e ignorada (cStat {cStat?.ToString() ?? "N/A"}).";
+                errorMessage = $"NF-e {ide.nNF} não autorizada: cStat={cStat?.ToString() ?? "N/A"} ({infProt?.xMotivo ?? "Sem protocolo"}).";
+                logger.LogWarning("{Err}", errorMessage);
+            }
+            else if (string.IsNullOrWhiteSpace(accessKey))
+            {
+                processingMessage = "Processada com alerta.";
+                errorMessage = $"Chave de acesso não encontrada no protNFe nem no atributo Id da NF-e {ide.nNF}.";
+                logger.LogWarning("{Err}", errorMessage);
+            }
+            var dhEmi = !string.IsNullOrWhiteSpace(ide.ProxyDhEmi) &&
+                    DateTimeOffset.TryParse(ide.ProxyDhEmi, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedEmi)
+            ? parsedEmi.ToUniversalTime()
+            : (ide.dhEmi.Year > 1900 ? ide.dhEmi.ToUniversalTime() : DateTimeOffset.UtcNow);
+
+            DateTimeOffset? dhSaiEnt = null;
+            if (!string.IsNullOrWhiteSpace(ide.ProxydhSaiEnt) &&
+                DateTimeOffset.TryParse(ide.ProxydhSaiEnt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedSaiEnt))
+            {
+                dhSaiEnt = parsedSaiEnt.ToUniversalTime();
+            }
+            else if (ide.dhSaiEnt.HasValue && ide.dhSaiEnt.Value.Year > 1900)
+            {
+                dhSaiEnt = ide.dhSaiEnt.Value.ToUniversalTime();
+            }
             var parsedNfe = new ParsedNfe55(
                 AccessKey: accessKey,
                 natOp: ide.natOp ?? string.Empty,
                 nNF: ide.nNF,
-                dhEmi: ide.dEmi,
-                dhSaiEnt: ide.dSaiEnt,
+                dhEmi: dhEmi,
+                dhSaiEnt: dhSaiEnt,
                 emit: emit,
                 dest: dest,
                 modFrete: modFrete,
                 vol: volumes,
                 prod: items,
                 finNFe: (int)ide.finNFe,
-                infCpl: infNFe.infAdic?.infCpl,
-                infAdFisco: infNFe.infAdic?.infAdFisco,
-                cStat: cStat ?? 0
+                infCpl: infNFe.infAdic?.infCpl ?? string.Empty,
+                infAdFisco: infNFe.infAdic?.infAdFisco ?? string.Empty,
+                cStat: cStat ?? 0,
+                ChavesNFeReferenciadas: referencedKeys,
+                Status: status,
+                ProcessingMessage: processingMessage,
+                ErrorMessage: errorMessage
             );
 
-            logger.LogInformation(
-                "NF-e {NumeroNF} (Chave: {ChaveNFe}, cStat: {CStat}) processada. Itens: {QtdItens}, Volumes: {QtdVol}.",
-                parsedNfe.nNF,
-                parsedNfe.AccessKey,
-                parsedNfe.cStat,
-                items.Count,
-                volumes.Count);
+            if (status == FiscalParseStatus.Success)
+            {
+                logger.LogInformation(
+                    "NF-e {NumeroNF} (Chave: {ChaveNFe}, finNFe: {FinNFe}, cStat: {CStat}) processada. Itens: {QtdItens}, Volumes: {QtdVol}, Refs: {QtdRefs}.",
+                    parsedNfe.nNF,
+                    parsedNfe.AccessKey,
+                    parsedNfe.finNFe,
+                    parsedNfe.cStat,
+                    items.Count,
+                    volumes.Count,
+                    referencedKeys.Count);
+            }
 
             return parsedNfe;
+        }
+
+        private static IReadOnlyList<string> ExtractReferencedNfeKeys(IEnumerable<NFref>? nfRefList)
+        {
+            if (nfRefList is null) return [];
+
+            return nfRefList
+                .Where(r => !string.IsNullOrWhiteSpace(r.refNFe))
+                .Select(r => r.refNFe.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         private static NfeActorRaw ExtractEmit(emit? emitXml)
@@ -186,7 +243,8 @@ namespace CarbonEngine.Fiscal.Engine
                     CFOP: prod.CFOP,
                     uCom: prod.uCom ?? string.Empty,
                     qCom: prod.qCom,
-                    vProd: prod.vProd
+                    vProd: prod.vProd,
+                    cEAN: prod.cEAN
                 ));
             }
 
