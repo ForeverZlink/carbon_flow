@@ -2,11 +2,14 @@ using CarbonEngine.Api.Endpoints;
 using CarbonEngine.Api.Hubs;
 using CarbonEngine.Api.Pipelines;
 using CarbonEngine.Core;
+using CarbonEngine.Fiscal;
 using CarbonEngine.Fiscal.Interfaces;
 using CarbonEngine.Fiscal.Parses;
 using CarbonEngine.Infrastructure;
+using CarbonEngine.Infrastructure.Persistence;
+using CarbonEngine.Infrastructure.Repositories;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
-using CarbonEngine.Fiscal;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,6 +30,7 @@ builder.Services.AddHttpLogging(logging =>
 });
 
 builder.Services.AddSingleton<IFiscalIngestionQueue>(_ => new FiscalIngestionQueue(capacity: 10_000));
+builder.Services.AddScoped<IFiscalDocumentRepository, FiscalDocumentRepository>();
 builder.Services.AddHostedService<FiscalIngestionWorker>();
 builder.Services.AddFiscalParser();
 
@@ -34,7 +38,9 @@ builder.Services.AddSignalR();
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
-
+builder.Services.AddDbContext<CarbonDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("POSTGRES_CONNECTION"))
+           .UseSnakeCaseNamingConvention());
 
 // Swagger
 builder.Services.AddEndpointsApiExplorer();
