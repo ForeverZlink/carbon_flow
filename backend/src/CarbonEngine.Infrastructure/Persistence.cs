@@ -1,0 +1,22 @@
+﻿using CarbonEngine.Infrastructure.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace CarbonEngine.Infrastructure.Persistence;
+
+public class CarbonDbContext(DbContextOptions<CarbonDbContext> options) : DbContext(options)
+{
+    public DbSet<FiscalDocumentEntity> FiscalDocuments => Set<FiscalDocumentEntity>();
+    public DbSet<FailedFiscalDocumentEntity> FailedFiscalDocuments => Set<FailedFiscalDocumentEntity>();
+    public DbSet<Nfe55Entity> Nfes55 => Set<Nfe55Entity>();
+    public DbSet<NfeVolEntity> NfeVolumes => Set<NfeVolEntity>();
+    public DbSet<NfeItemEntity> NfeItens => Set<NfeItemEntity>();
+    public DbSet<Cte57Entity> Ctes57 => Set<Cte57Entity>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Aplica todas as configurações IEntityTypeConfiguration do assembly automaticamente
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(CarbonDbContext).Assembly);
+    }
+}
