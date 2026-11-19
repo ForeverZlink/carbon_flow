@@ -1,7 +1,7 @@
 ﻿using System.Threading.Channels;
 using CarbonEngine.Core.Domain;
 
-namespace CarbonEngine.Infrastructure;
+namespace CarbonEngine.Core.Queues;
 
 public interface IFiscalIngestionQueue
 {
