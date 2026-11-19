@@ -14,6 +14,7 @@ public abstract record ParsedFiscalDocument(
     string AccessKey,
     DateTimeOffset IssuedAt,
     string IssuerCnpj,
+    int DocumentModel,
     FiscalParseStatus Status = FiscalParseStatus.Success,
     string? ProcessingMessage = null,
     string? ErrorMessage = null
@@ -30,12 +31,19 @@ public sealed record FailedFiscalDocument(
     FiscalParseStatus Status,
     string ProcessingMessage,
     string ErrorMessage,
-    string AccessKey = ""
+    string AccessKey = "",
+    int DocumentModel = 0
 ) : ParsedFiscalDocument(
     DocumentType,
     AccessKey,
     IssuedAt: default,
     IssuerCnpj: string.Empty,
+    DocumentModel: DocumentModel > 0 ? DocumentModel : DocumentType switch
+    {
+        TypeDocumentBR.NFE55 => 55,
+        TypeDocumentBR.CTE57 => 57,
+        _ => 0
+    },
     Status: Status,
     ProcessingMessage: ProcessingMessage,
     ErrorMessage: ErrorMessage);
@@ -87,13 +95,14 @@ public record ParsedNfe55(
     IReadOnlyList<string> ChavesNFeReferenciadas,
     FiscalParseStatus Status = FiscalParseStatus.Success,
     string? ProcessingMessage = null,
-    string? ErrorMessage = null
-
+    string? ErrorMessage = null,
+    int DocumentModel = 55
 ) : ParsedFiscalDocument(
     TypeDocumentBR.NFE55,
     AccessKey,
     dhEmi,
     emit.CnpjCpf ?? string.Empty,
+    DocumentModel,
     Status,
     ProcessingMessage,
     ErrorMessage);
@@ -120,12 +129,14 @@ public record ParsedCte57(
     IReadOnlyList<string> ChavesNFe,
     FiscalParseStatus Status = FiscalParseStatus.Success,
     string? ProcessingMessage = null,
-    string? ErrorMessage = null
+    string? ErrorMessage = null,
+    int DocumentModel = 57
 ) : ParsedFiscalDocument(
     TypeDocumentBR.CTE57,
     AccessKey,
     dhEmi,
     emitDoc,
+    DocumentModel,
     Status,
     ProcessingMessage,
     ErrorMessage);
