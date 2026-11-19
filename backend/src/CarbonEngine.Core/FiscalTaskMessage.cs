@@ -5,8 +5,8 @@ namespace CarbonEngine.Core.Domain;
 public record FiscalXmlItem(
     Guid LoteId,
     string FileName,
-    byte[] Content
-);
+    byte[] Content,
+    int TotalNoLote);
 
 public record IngestionProgress(
     Guid LoteId,
