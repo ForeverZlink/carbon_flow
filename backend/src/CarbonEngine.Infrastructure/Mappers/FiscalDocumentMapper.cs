@@ -16,6 +16,9 @@ public static class FiscalDocumentMapper
             Status = nfe.Status,
             ProcessingMessage = nfe.ProcessingMessage,
             ErrorMessage = nfe.ErrorMessage,
+            DocumentModel = doc.DocumentModel,
+            CalculationStatus = CarbonCalculationStatus.Pending,
+            ProcessingStatus = ProcessingStatus.Pending,
             NatOp = nfe.natOp,
             NNF = nfe.nNF,
             DhEmi = nfe.dhEmi,
@@ -75,6 +78,9 @@ public static class FiscalDocumentMapper
             Status = cte.Status,
             ProcessingMessage = cte.ProcessingMessage,
             ErrorMessage = cte.ErrorMessage,
+            DocumentModel = doc.DocumentModel,
+            CalculationStatus = CarbonCalculationStatus.Pending,
+            ProcessingStatus = ProcessingStatus.Pending,
             DhEmi = cte.dhEmi,
             TpCTe = cte.tpCTe,
             TpServ = cte.tpServ,
@@ -102,7 +108,8 @@ public static class FiscalDocumentMapper
             IssuerCnpj = failed.IssuerCnpj,
             Status = failed.Status,
             ProcessingMessage = failed.ProcessingMessage,
-            ErrorMessage = failed.ErrorMessage
+            ErrorMessage = failed.ErrorMessage,
+            CalculationStatus = CarbonCalculationStatus.Failed
         },
 
         _ => throw new NotSupportedException($"Tipo de documento não suportado para persistência: {doc.GetType().Name}")
