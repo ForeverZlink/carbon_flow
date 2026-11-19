@@ -15,18 +15,25 @@ public class FiscalDocumentConfiguration : IEntityTypeConfiguration<FiscalDocume
         builder.Property(x => x.IssuerCnpj).HasMaxLength(14);
         builder.Property(x => x.ProcessingMessage).HasMaxLength(500);
         builder.Property(x => x.ErrorMessage).HasMaxLength(2000);
-
-        // Garante no PostgreSQL que só exista UM registro ativo por chave de acesso válida
+        builder.Property(x => x.CalculationEngineVersion).HasMaxLength(20);
+        builder.Property(x => x.CalculationError).HasMaxLength(2000);
+        builder.Property(x => x.DocumentModel);
+        // Garante 1 registro ativo por chave de acesso válida
         builder.HasIndex(x => x.AccessKey)
                .IsUnique()
                .HasFilter("\"status\" = 1 AND \"is_deactivated\" = false");
 
+        // Índice parcial para buscar rapidamente os documentos pendentes de cálculo
+        builder.HasIndex(x => x.CalculationStatus)
+               .HasFilter("\"status\" = 1 AND \"is_deactivated\" = false AND \"calculation_status\" = 0");
+
         builder.HasIndex(x => new { x.IssuerCnpj, x.IssuedAt });
 
-        // Faz todas as queries do sistema (dashboard, cálculos, etc.) ignorarem os desativados por padrão
+        // Ignora registros desativados por padrão
         builder.HasQueryFilter(x => !x.IsDeactivated);
     }
 }
+
 public class FailedFiscalDocumentConfiguration : IEntityTypeConfiguration<FailedFiscalDocumentEntity>
 {
     public void Configure(EntityTypeBuilder<FailedFiscalDocumentEntity> builder)
@@ -44,7 +51,6 @@ public class Nfe55Configuration : IEntityTypeConfiguration<Nfe55Entity>
         builder.Property(x => x.NatOp).HasMaxLength(120);
         builder.Property(x => x.ChavesNFeReferenciadas).HasColumnType("text[]");
 
-        // Mapeia Emitente como colunas prefixadas na própria tabela nfe_55
         builder.OwnsOne(x => x.Emit, emit =>
         {
             emit.Property(p => p.CnpjCpf).HasColumnName("emit_cnpj_cpf").HasMaxLength(14);
@@ -56,7 +62,6 @@ public class Nfe55Configuration : IEntityTypeConfiguration<Nfe55Entity>
             emit.Property(p => p.XPais).HasColumnName("emit_x_pais").HasMaxLength(60);
         });
 
-        // Mapeia Destinatário como colunas prefixadas na própria tabela nfe_55
         builder.OwnsOne(x => x.Dest, dest =>
         {
             dest.Property(p => p.CnpjCpf).HasColumnName("dest_cnpj_cpf").HasMaxLength(14);
@@ -90,6 +95,8 @@ public class NfeVolConfiguration : IEntityTypeConfiguration<NfeVolEntity>
         builder.Property(x => x.Esp).HasMaxLength(60);
         builder.Property(x => x.PesoL).HasPrecision(15, 3);
         builder.Property(x => x.PesoB).HasPrecision(15, 3);
+
+        builder.HasQueryFilter(x => !x.Nfe55.IsDeactivated);
     }
 }
 
@@ -108,6 +115,8 @@ public class NfeItemConfiguration : IEntityTypeConfiguration<NfeItemEntity>
         builder.Property(x => x.VProd).HasPrecision(15, 2);
         builder.Property(x => x.CEAN).HasMaxLength(120);
         builder.HasIndex(x => x.NCM);
+
+        builder.HasQueryFilter(x => !x.Nfe55.IsDeactivated);
     }
 }
 
@@ -132,8 +141,37 @@ public class Cte57Configuration : IEntityTypeConfiguration<Cte57Entity>
         builder.Property(x => x.VTPrest).HasPrecision(15, 2);
 
         builder.Property(x => x.ChavesNFe).HasColumnType("text[]");
-
-        // Índice GIN no Postgres para buscar CT-es que transportaram uma NF-e específica
         builder.HasIndex(x => x.ChavesNFe).HasMethod("gin");
+    }
+    public class AuditConfiguration : IEntityTypeConfiguration<AuditEntity>
+    {
+        public void Configure(EntityTypeBuilder<AuditEntity> builder)
+        {
+            builder.ToTable("audit_documents");
+            builder.HasKey(x => x.Id);
+
+  
+            builder.Property(x => x.DocumentModel);
+            builder.Property(x => x.DocumentType);
+            builder.Property(x => x.Active).HasDefaultValue(true);
+
+            builder.Property(x => x.FiscalObjectRefKeys)
+                   .HasColumnType("text[]");
+
+            // Garante 1 registro ativo por chave de acesso
+            builder.HasIndex(x => x.IdGuidBlockAudit);
+
+            builder.HasIndex(x => new { x.IdGuidBlockAudit, x.AccessKey })
+                   .IsUnique()
+                   .HasFilter("\"active\" = true");
+
+
+            // Índice GIN para buscar rapidamente por chaves referenciadas no array
+            builder.HasIndex(x => x.FiscalObjectRefKeys)
+                   .HasMethod("gin");
+
+            // Ignora registros inativos por padrão (mesmo padrão do IsDeactivated)
+            builder.HasQueryFilter(x => x.Active);
+        }
     }
 }

@@ -23,6 +23,72 @@ namespace CarbonEngine.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.AuditEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccessKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("access_key");
+
+                    b.Property<bool>("Active")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("active");
+
+                    b.Property<DateTime>("DateInserted")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("date_inserted");
+
+                    b.Property<DateTime?>("DateUpdated")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("date_updated");
+
+                    b.Property<DateTime?>("DeactivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deactivated_at");
+
+                    b.Property<int>("DocumentModel")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_model");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_type");
+
+                    b.PrimitiveCollection<List<string>>("FiscalObjectRefKeys")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("fiscal_object_ref_keys");
+
+                    b.Property<Guid>("IdGuidBlockAudit")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_guid_block_audit");
+
+                    b.HasKey("Id")
+                        .HasName("pk_audit_documents");
+
+                    b.HasIndex("FiscalObjectRefKeys")
+                        .HasDatabaseName("ix_audit_documents_fiscal_object_ref_keys");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("FiscalObjectRefKeys"), "gin");
+
+                    b.HasIndex("IdGuidBlockAudit")
+                        .HasDatabaseName("ix_audit_documents_id_guid_block_audit");
+
+                    b.HasIndex("IdGuidBlockAudit", "AccessKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_audit_documents_id_guid_block_audit_access_key")
+                        .HasFilter("\"active\" = true");
+
+                    b.ToTable("audit_documents", (string)null);
+                });
+
             modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.FiscalDocumentEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -36,6 +102,24 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasColumnType("character varying(44)")
                         .HasColumnName("access_key");
 
+                    b.Property<DateTimeOffset?>("CalculatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("calculated_at");
+
+                    b.Property<string>("CalculationEngineVersion")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("calculation_engine_version");
+
+                    b.Property<string>("CalculationError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("calculation_error");
+
+                    b.Property<int>("CalculationStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("calculation_status");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -43,6 +127,10 @@ namespace CarbonEngine.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("DeactivatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deactivated_at");
+
+                    b.Property<int>("DocumentModel")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_model");
 
                     b.Property<int>("DocumentType")
                         .HasColumnType("integer")
@@ -72,6 +160,10 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("processing_message");
 
+                    b.Property<int>("ProcessingStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("processing_status");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
@@ -82,6 +174,10 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_fiscal_documents_access_key")
                         .HasFilter("\"status\" = 1 AND \"is_deactivated\" = false");
+
+                    b.HasIndex("CalculationStatus")
+                        .HasDatabaseName("ix_fiscal_documents_calculation_status")
+                        .HasFilter("\"status\" = 1 AND \"is_deactivated\" = false AND \"calculation_status\" = 0");
 
                     b.HasIndex("IssuerCnpj", "IssuedAt")
                         .HasDatabaseName("ix_fiscal_documents_issuer_cnpj_issued_at");
