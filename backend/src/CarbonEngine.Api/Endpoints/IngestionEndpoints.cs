@@ -1,5 +1,6 @@
 ﻿using System.IO.Compression;
 using CarbonEngine.Core.Domain;
+using CarbonEngine.Core.Queues;
 using CarbonEngine.Infrastructure;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -42,18 +43,22 @@ public static class IngestionEndpoints
                 if (archive.Entries.Count > MaxEntries)
                     return Results.BadRequest(new { error = $"ZIP com entradas demais (máx. {MaxEntries})." });
 
-                foreach (var entry in archive.Entries)
+                // Filtra antes para já saber o TotalNoLote exato
+                var validEntries = archive.Entries.Where(IsXmlValido).ToList();
+                ignorados = archive.Entries.Count - validEntries.Count;
+                int totalNoLote = validEntries.Count;
+
+                if (totalNoLote == 0)
+                    return Results.BadRequest(new { error = "Nenhum XML encontrado no ZIP." });
+
+                // Pré-valida tamanho declarado antes de começar a enfileirar
+                var oversized = validEntries.FirstOrDefault(e => e.Length > MaxEntryBytes);
+                if (oversized is not null)
+                    return Results.BadRequest(new { error = $"'{oversized.FullName}' excede {MaxEntryBytes / 1024 / 1024} MB." });
+
+                foreach (var entry in validEntries)
                 {
                     ct.ThrowIfCancellationRequested();
-
-                    if (!IsXmlValido(entry))
-                    {
-                        ignorados++;
-                        continue;
-                    }
-
-                    if (entry.Length > MaxEntryBytes)
-                        return Results.BadRequest(new { error = $"'{entry.FullName}' excede {MaxEntryBytes / 1024 / 1024} MB." });
 
                     // Lê limitando o que realmente é descompactado (entry.Length pode mentir)
                     var content = await ReadLimitedAsync(entry, MaxEntryBytes, ct);
@@ -66,7 +71,8 @@ public static class IngestionEndpoints
                     await queue.EnqueueAsync(new FiscalXmlItem(
                         LoteId: lote,
                         FileName: entry.FullName,
-                        Content: content), ct);
+                        Content: content,
+                        TotalNoLote: totalNoLote), ct);
 
                     enfileirados++;
                 }
@@ -75,9 +81,6 @@ public static class IngestionEndpoints
             {
                 return Results.BadRequest(new { error = $"ZIP inválido ou corrompido: {ex.Message}" });
             }
-
-            if (enfileirados == 0)
-                return Results.BadRequest(new { error = "Nenhum XML encontrado no ZIP." });
 
             return Results.Accepted($"/api/v1/ingestao/lotes/{lote}", new
             {
