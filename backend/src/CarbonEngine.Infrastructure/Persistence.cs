@@ -12,6 +12,8 @@ public class CarbonDbContext(DbContextOptions<CarbonDbContext> options) : DbCont
     public DbSet<NfeItemEntity> NfeItens => Set<NfeItemEntity>();
     public DbSet<Cte57Entity> Ctes57 => Set<Cte57Entity>();
 
+    public DbSet<AuditEntity> AuditEntities => Set<AuditEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
