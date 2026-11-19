@@ -3,9 +3,24 @@
 namespace CarbonEngine.Infrastructure.Entities;
 
 // Entidade base (Tabela Pai ou TPT - Table Per Type)
+public enum CarbonCalculationStatus
+{
+    Pending = 0,
+    Processing = 1,
+    Completed = 2,
+    Failed = 3
+}
+public enum ProcessingStatus
+{
+    Pending = 0,
+    Processing = 1,
+    Completed = 2,
+    Failed = 3
+}
 public abstract class FiscalDocumentEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public int DocumentModel { get; set; }
     public TypeDocumentBR DocumentType { get; set; }
     public string AccessKey { get; set; } = string.Empty;
     public DateTimeOffset IssuedAt { get; set; }
@@ -17,6 +32,11 @@ public abstract class FiscalDocumentEntity
     // Controle de histórico / versionamento
     public bool IsDeactivated { get; set; } = false;
     public DateTimeOffset? DeactivatedAt { get; set; }
+    public CarbonCalculationStatus CalculationStatus { get; set; } = CarbonCalculationStatus.Pending;
+    public ProcessingStatus ProcessingStatus { get; set; } = ProcessingStatus.Pending;
+    public DateTimeOffset? CalculatedAt { get; set; }
+    public string? CalculationEngineVersion { get; set; } // ex: "v1.0.0"
+    public string? CalculationError { get; set; }
 }
 
 // Registro de falhas no parse (opcional, mas ótimo para auditoria/reprocessamento)
@@ -112,4 +132,18 @@ public class Cte57Entity : FiscalDocumentEntity
 
     // Mapeado nativamente para text[] no PostgreSQL
     public List<string> ChavesNFe { get; set; } = [];
+}
+
+public class AuditEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid IdGuidBlockAudit { get; set; }
+    public bool Active { get; set; } = true;
+    public string AccessKey { get; set; } = string.Empty;
+    public int DocumentModel { get; set; }
+    public TypeDocumentBR DocumentType { get; set; }
+    public DateTime DateInserted { get; set; } = DateTime.UtcNow;
+    public DateTime? DateUpdated { get; set; }
+    public DateTime? DeactivatedAt { get; set; }
+    public List<string> FiscalObjectRefKeys { get; set; } = [];
 }
