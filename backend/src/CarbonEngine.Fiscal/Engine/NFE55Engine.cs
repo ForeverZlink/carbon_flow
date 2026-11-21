@@ -244,7 +244,8 @@ namespace CarbonEngine.Fiscal.Engine
                     uCom: prod.uCom ?? string.Empty,
                     qCom: prod.qCom,
                     vProd: prod.vProd,
-                    cEAN: prod.cEAN
+                    cEAN: prod.cEAN,
+                    det: item.nItem
                 ));
             }
 

@@ -73,7 +73,8 @@ public record NfeItemRaw(
     string uCom,
     decimal qCom,
     decimal vProd,
-    string? cEAN
+    string? cEAN,
+    int det
 );
 
 // Retorno específico da NF-e (modelo 55)
