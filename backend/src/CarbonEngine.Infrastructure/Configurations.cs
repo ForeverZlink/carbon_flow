@@ -18,6 +18,7 @@ public class FiscalDocumentConfiguration : IEntityTypeConfiguration<FiscalDocume
         builder.Property(x => x.CalculationEngineVersion).HasMaxLength(20);
         builder.Property(x => x.CalculationError).HasMaxLength(2000);
         builder.Property(x => x.DocumentModel);
+
         // Garante 1 registro ativo por chave de acesso válida
         builder.HasIndex(x => x.AccessKey)
                .IsUnique()
@@ -50,6 +51,7 @@ public class Nfe55Configuration : IEntityTypeConfiguration<Nfe55Entity>
 
         builder.Property(x => x.NatOp).HasMaxLength(120);
         builder.Property(x => x.ChavesNFeReferenciadas).HasColumnType("text[]");
+
 
         builder.OwnsOne(x => x.Emit, emit =>
         {
@@ -115,7 +117,7 @@ public class NfeItemConfiguration : IEntityTypeConfiguration<NfeItemEntity>
         builder.Property(x => x.VProd).HasPrecision(15, 2);
         builder.Property(x => x.CEAN).HasMaxLength(120);
         builder.HasIndex(x => x.NCM);
-
+        builder.Property(x => x.NItem);
         builder.HasQueryFilter(x => !x.Nfe55.IsDeactivated);
     }
 }
@@ -143,35 +145,205 @@ public class Cte57Configuration : IEntityTypeConfiguration<Cte57Entity>
         builder.Property(x => x.ChavesNFe).HasColumnType("text[]");
         builder.HasIndex(x => x.ChavesNFe).HasMethod("gin");
     }
-    public class AuditConfiguration : IEntityTypeConfiguration<AuditEntity>
+}
+
+public class AuditConfiguration : IEntityTypeConfiguration<AuditEntity>
+{
+    public void Configure(EntityTypeBuilder<AuditEntity> builder)
     {
-        public void Configure(EntityTypeBuilder<AuditEntity> builder)
+        builder.ToTable("audit_documents");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.AccessKey).HasMaxLength(44).IsRequired();
+        builder.Property(x => x.DocumentModel);
+        builder.Property(x => x.DocumentType);
+        builder.Property(x => x.Active).HasDefaultValue(true);
+
+        builder.Property(x => x.FiscalObjectRefKeys)
+               .HasColumnType("text[]");
+
+        builder.Property(x => x.ProcessingStatus);
+
+        // Rota e Totais Físicos/Financeiros Consolidados
+        builder.Property(x => x.OriginMunCode).HasMaxLength(7);
+        builder.Property(x => x.DestinationMunCode).HasMaxLength(7);
+        builder.Property(x => x.RouteDistanceKm).HasPrecision(10, 2);
+        builder.Property(x => x.TotalReturnedWeightKg).HasPrecision(15, 4);
+        builder.Property(x => x.TotalFinancialLossBrl).HasPrecision(15, 2);
+
+        // Emissões Consolidadas de Escopo 3 (kg CO2e)
+        builder.Property(x => x.TotalEmbeddedFoodCo2eKg).HasPrecision(15, 4);
+        builder.Property(x => x.TotalDeadFreightCo2eKg).HasPrecision(15, 4);
+        builder.Property(x => x.TotalDisposalCo2eKg).HasPrecision(15, 4);
+        builder.Property(x => x.TotalCo2eKg).HasPrecision(15, 4);
+
+        // Causa Raiz (extraída do InfCpl)
+        builder.Property(x => x.LossReasonCategory).HasMaxLength(60);
+        builder.Property(x => x.LossReasonSummary).HasMaxLength(500);
+
+        // Garante 1 registro ativo por chave de acesso dentro do bloco
+        builder.HasIndex(x => x.IdGuidBlockAudit);
+
+        builder.HasIndex(x => new { x.IdGuidBlockAudit, x.AccessKey })
+               .IsUnique()
+               .HasFilter("\"active\" = true");
+
+        // Índice GIN para buscar rapidamente por chaves referenciadas no array
+        builder.HasIndex(x => x.FiscalObjectRefKeys)
+               .HasMethod("gin");
+
+        // Ignora registros inativos por padrão (mesmo padrão do IsDeactivated)
+        builder.HasQueryFilter(x => x.Active);
+    }
+}
+
+public class AuditItemConfiguration : IEntityTypeConfiguration<AuditItemEntity>
+{
+    public void Configure(EntityTypeBuilder<AuditItemEntity> builder)
+    {
+        builder.ToTable("audit_items");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever(); 
+
+        builder.Property(x => x.Ncm).HasMaxLength(8).IsRequired();
+        builder.Property(x => x.CFOP).HasMaxLength(4);
+        builder.Property(x => x.Ean).HasMaxLength(120);
+        builder.Property(x => x.ProductDescription).HasMaxLength(255).IsRequired();
+        builder.Property(x => x.EmissionCategoryName).HasMaxLength(120).IsRequired();
+        builder.Property(x => x.SoldUnit).HasMaxLength(10).IsRequired();
+        builder.Property(x => x.ReturnedUnit).HasMaxLength(10).IsRequired();
+
+        // Precisão decimal alinhada com o restante do seu banco
+        builder.Property(x => x.SoldQuantity).HasPrecision(15, 4);
+        builder.Property(x => x.ReturnedQuantity).HasPrecision(15, 4);
+        builder.Property(x => x.SoldWeightKg).HasPrecision(15, 4);
+        builder.Property(x => x.ReturnedWeightKg).HasPrecision(15, 4);
+        builder.Property(x => x.PhysicalLossPercent).HasPrecision(8, 2);
+
+        builder.Property(x => x.SoldUnitPrice).HasPrecision(15, 4);
+        builder.Property(x => x.ReturnedUnitPrice).HasPrecision(15, 4);
+        builder.Property(x => x.UnitPriceDifference).HasPrecision(15, 4);
+        builder.Property(x => x.SoldTotalValue).HasPrecision(15, 2);
+        builder.Property(x => x.ReturnedTotalValue).HasPrecision(15, 2);
+
+        builder.Property(x => x.EmbeddedFoodCo2eKg).HasPrecision(15, 4);
+        builder.Property(x => x.DeadFreightCo2eKg).HasPrecision(15, 4);
+        builder.Property(x => x.DisposalCo2eKg).HasPrecision(15, 4);
+
+        builder.Ignore(x => x.TotalCo2eKg);
+
+        builder.Property(x => x.MatchStrategy).HasConversion<int>();
+        builder.Property(x => x.DiscrepancyFlags).HasConversion<int>();
+        builder.Property(x => x.DisposalDestination).HasConversion<int>();
+
+        // Relacionamentos
+        builder.HasOne(x => x.Audit)
+               .WithMany(a => a.Items)
+               .HasForeignKey(x => x.AuditId)
+               .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(x => x.OriginalSaleItem)
+               .WithMany()
+               .HasForeignKey(x => x.OriginalSaleItemId)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(x => x.ReturnItem)
+               .WithMany()
+               .HasForeignKey(x => x.ReturnItemId)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        // Índices para busca rápida por auditoria, item original (devoluções parciais) e NCM
+        builder.HasIndex(x => x.AuditId);
+        builder.HasIndex(x => x.OriginalSaleItemId);
+        builder.HasIndex(x => x.Ncm);
+
+        // Mantém consistência com o HasQueryFilter da AuditEntity (Active)
+        builder.HasQueryFilter(x => x.Audit.Active);
+    }
+}
+
+public class EmissionFactorConfiguration : IEntityTypeConfiguration<EmissionFactorEntity>
+{
+    public void Configure(EntityTypeBuilder<EmissionFactorEntity> builder)
+    {
+        builder.ToTable("emission_factors");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.NcmPrefix).HasMaxLength(8).IsRequired();
+        builder.Property(x => x.CategoryName).HasMaxLength(120).IsRequired();
+        builder.Property(x => x.SourceReference).HasMaxLength(200).IsRequired();
+
+        builder.Property(x => x.ProductionCo2ePerKg).HasPrecision(10, 4);
+        builder.Property(x => x.LandfillCo2ePerKg).HasPrecision(10, 4);
+        builder.Property(x => x.CompostingCo2ePerKg).HasPrecision(10, 4);
+        builder.Property(x => x.AverageWeightPerBoxKg).HasPrecision(10, 3);
+
+        builder.HasIndex(x => x.NcmPrefix).IsUnique();
+    }
+}
+public class TransportEmissionFactorConfiguration : IEntityTypeConfiguration<TransportEmissionFactorEntity>
+{
+    public void Configure(EntityTypeBuilder<TransportEmissionFactorEntity> builder)
+    {
+        builder.ToTable("transport_emission_factors");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Code).HasMaxLength(40).IsRequired();
+        builder.Property(x => x.Description).HasMaxLength(150).IsRequired();
+        builder.Property(x => x.Co2ePerTonKm).HasPrecision(10, 4);
+        builder.Property(x => x.SourceReference).HasMaxLength(200).IsRequired();
+        builder.Property(x => x.Active).HasDefaultValue(true);
+
+        builder.HasIndex(x => x.Code).IsUnique();
+        builder.HasQueryFilter(x => x.Active);
+
+        builder.HasData(
+            new TransportEmissionFactorEntity
+            {
+                Id = Guid.Parse("11111111-1111-1111-1111-111111111101"),
+                Code = "DRY_TRUCK",
+                Description = "Caminhão Baú Seco (Diesel)",
+                Co2ePerTonKm = 0.13m,
+                SourceReference = "GHG Protocol Brasil",
+                Active = true
+            },
+            new TransportEmissionFactorEntity
+            {
+                Id = Guid.Parse("11111111-1111-1111-1111-111111111102"),
+                Code = "REFRIGERATED_TRUCK",
+                Description = "Caminhão Refrigerado (Diesel + Fluido)",
+                Co2ePerTonKm = 0.21m,
+                SourceReference = "GHG Protocol Brasil",
+                Active = true
+            }
+        );
+    }
+}
+
+public class AuditStopWordConfiguration : IEntityTypeConfiguration<AuditStopWordEntity>
+{
+    public void Configure(EntityTypeBuilder<AuditStopWordEntity> builder)
+    {
+        builder.ToTable("audit_stop_words");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Word).HasMaxLength(50).IsRequired();
+        builder.Property(x => x.Active).HasDefaultValue(true);
+
+        builder.HasIndex(x => x.Word).IsUnique();
+        builder.HasQueryFilter(x => x.Active);
+
+        string[] initialWords =
+        [
+            "CX", "CAIXA", "KG", "UN", "UND", "FD", "FARDO", "SC", "SACO",
+            "PCT", "PACOTE", "DE", "DA", "DO", "COM", "TIPO", "EXTRA", "ESP", "ESPECIAL"
+        ];
+
+        builder.HasData(initialWords.Select((word, index) => new AuditStopWordEntity
         {
-            builder.ToTable("audit_documents");
-            builder.HasKey(x => x.Id);
-
-  
-            builder.Property(x => x.DocumentModel);
-            builder.Property(x => x.DocumentType);
-            builder.Property(x => x.Active).HasDefaultValue(true);
-
-            builder.Property(x => x.FiscalObjectRefKeys)
-                   .HasColumnType("text[]");
-
-            // Garante 1 registro ativo por chave de acesso
-            builder.HasIndex(x => x.IdGuidBlockAudit);
-
-            builder.HasIndex(x => new { x.IdGuidBlockAudit, x.AccessKey })
-                   .IsUnique()
-                   .HasFilter("\"active\" = true");
-
-
-            // Índice GIN para buscar rapidamente por chaves referenciadas no array
-            builder.HasIndex(x => x.FiscalObjectRefKeys)
-                   .HasMethod("gin");
-
-            // Ignora registros inativos por padrão (mesmo padrão do IsDeactivated)
-            builder.HasQueryFilter(x => x.Active);
-        }
+            Id = Guid.Parse($"22222222-2222-2222-2222-{(index + 1):D12}"),
+            Word = word,
+            Active = true
+        }));
     }
 }

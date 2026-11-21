@@ -37,11 +37,15 @@ public sealed class AuditRepository(
 
         var sw = Stopwatch.StartNew();
 
-        // 1. Coleta todas as chaves envolvidas (próprias + referenciadas) para fazer 1 única consulta no banco
+        // 1. Coleta chaves próprias e referenciadas
+        var incomingAccessKeys = new HashSet<string>();
         var allRelevantKeys = new HashSet<string>();
+
         foreach (var doc in docList)
         {
+            incomingAccessKeys.Add(doc.AccessKey);
             allRelevantKeys.Add(doc.AccessKey);
+
             foreach (var refKey in GetReferencedKeys(doc))
             {
                 if (!string.IsNullOrWhiteSpace(refKey))
@@ -49,7 +53,7 @@ public sealed class AuditRepository(
             }
         }
 
-        // 2. Busca no banco os registros ativos existentes e monta um mapa: AccessKey -> Guids de bloco ativos
+        // 2. Busca DIRETA: registros ativos cuja AccessKey está envolvida no lote
         var existingAudits = await dbContext.Set<AuditEntity>()
             .AsNoTracking()
             .Where(a => a.Active && allRelevantKeys.Contains(a.AccessKey))
@@ -58,27 +62,56 @@ public sealed class AuditRepository(
 
         var activeBlocksByKey = new Dictionary<string, HashSet<Guid>>();
         foreach (var item in existingAudits)
+            TrackInMemory(activeBlocksByKey, item.AccessKey, item.IdGuidBlockAudit);
+
+        // 3. Busca REVERSA (usa o índice GIN): registros que já estão no banco referenciando alguma nota deste lote
+        var incomingKeysArray = incomingAccessKeys.ToArray();
+        var reverseMatches = await dbContext.Set<AuditEntity>()
+            .AsNoTracking()
+            .Where(a => a.Active && a.FiscalObjectRefKeys.Any(k => incomingKeysArray.Contains(k)))
+            .ToListAsync(ct);
+
+        // Descobre quantos registros ativos existem em cada bloco encontrado na busca reversa
+        // (para saber se o bloco é órfão ou se já pertence a outra nota pai)
+        var reverseBlockGuids = reverseMatches.Select(r => r.IdGuidBlockAudit).Distinct().ToList();
+        var blockMembersByGuid = reverseBlockGuids.Count > 0
+            ? (await dbContext.Set<AuditEntity>()
+                .AsNoTracking()
+                .Where(a => a.Active && reverseBlockGuids.Contains(a.IdGuidBlockAudit))
+                .Select(a => new BlockMember(a.IdGuidBlockAudit, a.AccessKey, a.FiscalObjectRefKeys))
+                .ToListAsync(ct))
+                .GroupBy(x => x.IdGuidBlockAudit)
+                .ToDictionary(g => g.Key, g => g.ToList())
+            : new Dictionary<Guid, List<BlockMember>>();
+
+        // Indexa os reverseMatches por chave referenciada para lookup O(1) no loop
+        var reverseByRefKey = new Dictionary<string, List<AuditEntity>>();
+        foreach (var match in reverseMatches)
         {
-            if (!activeBlocksByKey.TryGetValue(item.AccessKey, out var guids))
+            foreach (var refKey in match.FiscalObjectRefKeys)
             {
-                guids = [];
-                activeBlocksByKey[item.AccessKey] = guids;
+                if (!incomingAccessKeys.Contains(refKey)) continue;
+                if (!reverseByRefKey.TryGetValue(refKey, out var list))
+                {
+                    list = [];
+                    reverseByRefKey[refKey] = list;
+                }
+                list.Add(match);
             }
-            guids.Add(item.IdGuidBlockAudit);
         }
 
         var now = DateTime.UtcNow;
         var newAudits = new List<AuditEntity>();
         int linkedToExistingBlocks = 0;
+        int adoptedOrphanBlocks = 0;
         int newBlocksCreated = 0;
         int skippedDuplicates = 0;
 
-        // 3. Processa cada documento respeitando a ordem em que chegou
+        // 4. Processa cada documento respeitando a ordem em que chegou
         foreach (var doc in docList)
         {
             var refKeys = GetReferencedKeys(doc);
 
-            // Descobre todos os blocos (Guids) já existentes para as notas referenciadas
             var matchedBlockGuids = refKeys
                 .Where(activeBlocksByKey.ContainsKey)
                 .SelectMany(refKey => activeBlocksByKey[refKey])
@@ -87,7 +120,7 @@ public sealed class AuditRepository(
 
             if (matchedBlockGuids.Count > 0)
             {
-                // Cenário A: Referencia 1 ou mais notas que já existem na tabela -> cria 1 linha por Guid encontrado
+                // Cenário A: Referencia 1 ou mais notas que já existem na tabela
                 foreach (var blockGuid in matchedBlockGuids)
                 {
                     if (AlreadyActiveInBlock(activeBlocksByKey, doc.AccessKey, blockGuid))
@@ -96,22 +129,69 @@ public sealed class AuditRepository(
                         continue;
                     }
 
-                    var audit = CreateAuditEntity(doc, blockGuid, refKeys, now);
-                    newAudits.Add(audit);
+                    newAudits.Add(CreateAuditEntity(doc, blockGuid, refKeys, now));
                     TrackInMemory(activeBlocksByKey, doc.AccessKey, blockGuid);
                     linkedToExistingBlocks++;
+                }
+            }
+            else if (reverseByRefKey.TryGetValue(doc.AccessKey, out var waitingDocs))
+            {
+                // Cenário B (Vínculo tardio): Já existem notas no banco (ex: devolução/CT-e) esperando por esta AccessKey
+                if (activeBlocksByKey.ContainsKey(doc.AccessKey))
+                {
+                    skippedDuplicates++;
+                    continue;
+                }
 
-                    logger.LogDebug(
-                        "Documento {AccessKey} ({DocumentType}) vinculado ao bloco existente {BlockGuid}.",
-                        doc.AccessKey,
-                        doc.DocumentType,
-                        blockGuid);
+                // Tenta achar um bloco órfão (onde todos os membros já referenciam esta nota)
+                var orphanBlockGuid = waitingDocs
+                    .Select(w => w.IdGuidBlockAudit)
+                    .Distinct()
+                    .FirstOrDefault(bg =>
+                        blockMembersByGuid.TryGetValue(bg, out var members) &&
+                        members.All(m => m.FiscalObjectRefKeys.Contains(doc.AccessKey)));
+
+                Guid targetBlockGuid;
+                if (orphanBlockGuid != Guid.Empty)
+                {
+                    // Adota o bloco órfão da devolução/CT-e
+                    targetBlockGuid = orphanBlockGuid;
+                    adoptedOrphanBlocks++;
+                }
+                else
+                {
+                    // Os docs que esperavam já pertencem a blocos de outras vendas -> cria bloco próprio
+                    targetBlockGuid = Guid.NewGuid();
+                    newBlocksCreated++;
+                }
+
+                newAudits.Add(CreateAuditEntity(doc, targetBlockGuid, refKeys, now));
+                TrackInMemory(activeBlocksByKey, doc.AccessKey, targetBlockGuid);
+
+                // Garante que qualquer doc que estava esperando em OUTRO bloco também seja vinculado ao targetBlockGuid
+                foreach (var waiting in waitingDocs.DistinctBy(w => w.AccessKey))
+                {
+                    if (AlreadyActiveInBlock(activeBlocksByKey, waiting.AccessKey, targetBlockGuid))
+                        continue;
+
+                    newAudits.Add(new AuditEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        IdGuidBlockAudit = targetBlockGuid,
+                        AccessKey = waiting.AccessKey,
+                        DocumentModel = waiting.DocumentModel,
+                        DocumentType = waiting.DocumentType,
+                        DateInserted = now,
+                        Active = true,
+                        FiscalObjectRefKeys = [.. waiting.FiscalObjectRefKeys]
+                    });
+                    TrackInMemory(activeBlocksByKey, waiting.AccessKey, targetBlockGuid);
+                    linkedToExistingBlocks++;
                 }
             }
             else
             {
-                // Cenário B: Sem referências (ou referências ainda não existem na tabela)
-                // Só insere se não houver nenhuma linha ativa para essa AccessKey
+                // Cenário C: Nota nova sem referências e sem ninguém esperando por ela
                 if (activeBlocksByKey.ContainsKey(doc.AccessKey))
                 {
                     skippedDuplicates++;
@@ -119,16 +199,9 @@ public sealed class AuditRepository(
                 }
 
                 var newBlockGuid = Guid.NewGuid();
-                var audit = CreateAuditEntity(doc, newBlockGuid, refKeys, now);
-                newAudits.Add(audit);
+                newAudits.Add(CreateAuditEntity(doc, newBlockGuid, refKeys, now));
                 TrackInMemory(activeBlocksByKey, doc.AccessKey, newBlockGuid);
                 newBlocksCreated++;
-
-                logger.LogDebug(
-                    "Novo bloco de auditoria {BlockGuid} criado para {AccessKey} ({DocumentType}).",
-                    newBlockGuid,
-                    doc.AccessKey,
-                    doc.DocumentType);
             }
         }
 
@@ -140,11 +213,12 @@ public sealed class AuditRepository(
 
         sw.Stop();
         logger.LogInformation(
-            "Lote de auditoria finalizado em {ElapsedMs}ms. Recebidos: {TotalDocs} | Inseridos: {Inserted} (Novos blocos: {NewBlocks}, Vinculados: {Linked}) | Duplicados ignorados: {Skipped}",
+            "Lote de auditoria finalizado em {ElapsedMs}ms. Recebidos: {TotalDocs} | Inseridos: {Inserted} (Novos blocos: {NewBlocks}, Órfãos adotados: {Adopted}, Vinculados: {Linked}) | Duplicados ignorados: {Skipped}",
             sw.ElapsedMilliseconds,
             docList.Count,
             newAudits.Count,
             newBlocksCreated,
+            adoptedOrphanBlocks,
             linkedToExistingBlocks,
             skippedDuplicates);
     }
@@ -190,6 +264,12 @@ public sealed class AuditRepository(
             DocumentType = doc.DocumentType,
             DateInserted = now,
             Active = true,
-            FiscalObjectRefKeys = [.. refKeys]
+            FiscalObjectRefKeys = [.. refKeys],
+            ProcessingStatus = ProcessingStatus.Pending
         };
 }
+// No final da classe AuditRepository:
+public sealed record BlockMember(
+    Guid IdGuidBlockAudit,
+    string AccessKey,
+    List<string> FiscalObjectRefKeys);

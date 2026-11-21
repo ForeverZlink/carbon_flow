@@ -1,4 +1,5 @@
 ﻿using CarbonEngine.Core;
+using CarbonEngine.Core.Enums;
 
 namespace CarbonEngine.Infrastructure.Entities;
 
@@ -10,6 +11,7 @@ public enum CarbonCalculationStatus
     Completed = 2,
     Failed = 3
 }
+
 public enum ProcessingStatus
 {
     Pending = 0,
@@ -17,6 +19,7 @@ public enum ProcessingStatus
     Completed = 2,
     Failed = 3
 }
+
 public abstract class FiscalDocumentEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -29,6 +32,7 @@ public abstract class FiscalDocumentEntity
     public string? ProcessingMessage { get; set; }
     public string? ErrorMessage { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
     // Controle de histórico / versionamento
     public bool IsDeactivated { get; set; } = false;
     public DateTimeOffset? DeactivatedAt { get; set; }
@@ -39,12 +43,10 @@ public abstract class FiscalDocumentEntity
     public string? CalculationError { get; set; }
 }
 
-// Registro de falhas no parse (opcional, mas ótimo para auditoria/reprocessamento)
 public class FailedFiscalDocumentEntity : FiscalDocumentEntity
 {
 }
 
-// Value Object para Emitente e Destinatário (vira colunas na tabela nfe_55)
 public class NfeActorOwned
 {
     public string? CnpjCpf { get; set; }
@@ -98,6 +100,7 @@ public class NfeItemEntity
     public Guid Nfe55Id { get; set; }
     public Nfe55Entity Nfe55 { get; set; } = null!;
 
+    public int NItem { get; set; } // Número do item (<det nItem="...">)
     public string CProd { get; set; } = string.Empty;
     public string NCM { get; set; } = string.Empty;
     public string XProd { get; set; } = string.Empty;
@@ -105,7 +108,8 @@ public class NfeItemEntity
     public string UCom { get; set; } = string.Empty;
     public decimal QCom { get; set; }
     public decimal VProd { get; set; }
-    public string CEAN {  get; set; } = string.Empty;
+    public string CEAN { get; set; } = string.Empty;
+
 }
 
 public class Cte57Entity : FiscalDocumentEntity
@@ -136,6 +140,7 @@ public class Cte57Entity : FiscalDocumentEntity
 
 public class AuditEntity
 {
+    public ProcessingStatus ProcessingStatus { get; set; } = ProcessingStatus.Pending;
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid IdGuidBlockAudit { get; set; }
     public bool Active { get; set; } = true;
@@ -146,4 +151,109 @@ public class AuditEntity
     public DateTime? DateUpdated { get; set; }
     public DateTime? DeactivatedAt { get; set; }
     public List<string> FiscalObjectRefKeys { get; set; } = [];
+
+    // Rota e Totais Físicos/Financeiros Consolidados
+    public string? OriginMunCode { get; set; }
+    public string? DestinationMunCode { get; set; }
+    public decimal RouteDistanceKm { get; set; }
+    public decimal TotalReturnedWeightKg { get; set; }
+    public decimal TotalFinancialLossBrl { get; set; }
+
+    // Emissões Consolidadas de Escopo 3 (kg CO2e)
+    public decimal TotalEmbeddedFoodCo2eKg { get; set; }
+    public decimal TotalDeadFreightCo2eKg { get; set; }
+    public decimal TotalDisposalCo2eKg { get; set; }
+    public decimal TotalCo2eKg { get; set; }
+
+    // Classificação da Causa Raiz (extraída do InfCpl via IA ou regra)
+    public string? LossReasonCategory { get; set; }
+    public string? LossReasonSummary { get; set; }
+
+    // Navegação 1:N para os itens cruzados da auditoria
+    public ICollection<AuditItemEntity> Items { get; set; } = [];
+}
+
+public class AuditItemEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    // Vínculos
+    public Guid AuditId { get; set; }
+    public AuditEntity Audit { get; set; } = null!;
+
+    public Guid? OriginalSaleItemId { get; set; }
+    public NfeItemEntity? OriginalSaleItem { get; set; }
+
+    public Guid ReturnItemId { get; set; }
+    public NfeItemEntity ReturnItem { get; set; } = null!;
+
+    // Identificação Fiscal e Produto
+    public string Ncm { get; set; } = string.Empty;
+    public string? Ean { get; set; }
+    public string? CFOP { get; set; }
+    public string ProductDescription { get; set; } = string.Empty;
+    public string EmissionCategoryName { get; set; } = string.Empty;
+    public bool RequiresRefrigeration { get; set; }
+
+    // Comparativo Físico (Quantidades e Pesos normalizados)
+    public decimal SoldQuantity { get; set; }
+    public string SoldUnit { get; set; } = string.Empty;
+    public decimal ReturnedQuantity { get; set; }
+    public string ReturnedUnit { get; set; } = string.Empty;
+
+    public decimal SoldWeightKg { get; set; }
+    public decimal ReturnedWeightKg { get; set; }
+    public decimal PhysicalLossPercent { get; set; }
+
+    // Comparativo Financeiro (calculado a partir de VProd / QCom)
+    public decimal SoldUnitPrice { get; set; }
+    public decimal ReturnedUnitPrice { get; set; }
+    public decimal UnitPriceDifference { get; set; }
+    public decimal SoldTotalValue { get; set; }
+    public decimal ReturnedTotalValue { get; set; }
+
+    // Diagnóstico da Auditoria
+    public ItemMatchStrategy MatchStrategy { get; set; } = ItemMatchStrategy.Unmatched;
+    public AuditDiscrepancyFlags DiscrepancyFlags { get; set; } = AuditDiscrepancyFlags.None;
+
+    // Impacto Ambiental (Escopo 3 em kg CO2e)
+    public decimal EmbeddedFoodCo2eKg { get; set; }
+    public decimal DeadFreightCo2eKg { get; set; }
+    public decimal DisposalCo2eKg { get; set; }
+    public decimal TotalCo2eKg => EmbeddedFoodCo2eKg + DeadFreightCo2eKg + DisposalCo2eKg;
+
+    public DisposalDestination DisposalDestination { get; set; } = DisposalDestination.Landfill;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class EmissionFactorEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string NcmPrefix { get; set; } = string.Empty; // "0702", "0803", "07", "DEFAULT"
+    public string CategoryName { get; set; } = string.Empty;
+
+    public decimal ProductionCo2ePerKg { get; set; }
+    public bool RequiresRefrigeration { get; set; }
+    public decimal LandfillCo2ePerKg { get; set; }
+    public decimal CompostingCo2ePerKg { get; set; }
+    public decimal? AverageWeightPerBoxKg { get; set; }
+
+    public string SourceReference { get; set; } = string.Empty;
+}
+
+public class TransportEmissionFactorEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Code { get; set; } = string.Empty; // ex: "DRY_TRUCK", "REFRIGERATED_TRUCK"
+    public string Description { get; set; } = string.Empty;
+    public decimal Co2ePerTonKm { get; set; }
+    public string SourceReference { get; set; } = string.Empty;
+    public bool Active { get; set; } = true;
+}
+
+public class AuditStopWordEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Word { get; set; } = string.Empty;
+    public bool Active { get; set; } = true;
 }
