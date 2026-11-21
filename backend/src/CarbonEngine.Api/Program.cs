@@ -1,13 +1,17 @@
 using CarbonEngine.Api.Endpoints;
 using CarbonEngine.Api.Hubs;
 using CarbonEngine.Api.Pipelines;
+using CarbonEngine.Api.Services;
 using CarbonEngine.Core;
+using CarbonEngine.Core.Queues;
 using CarbonEngine.Fiscal;
 using CarbonEngine.Fiscal.Interfaces;
 using CarbonEngine.Fiscal.Parses;
 using CarbonEngine.Infrastructure;
 using CarbonEngine.Infrastructure.Persistence;
 using CarbonEngine.Infrastructure.Repositories;
+using CarbonEngine.Intelligence.Services;
+using CarbonEngine.Queues;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 
@@ -33,6 +37,15 @@ builder.Services.AddSingleton<IFiscalIngestionQueue>(_ => new FiscalIngestionQue
 builder.Services.AddScoped<IFiscalDocumentRepository, FiscalDocumentRepository>();
 builder.Services.AddHostedService<FiscalIngestionWorker>();
 builder.Services.AddFiscalParser();
+builder.Services.AddSingleton<IReturnAuditQueue, ReturnAuditQueue>();
+builder.Services.AddHostedService<FiscalAuditWorker>();
+builder.Services.AddScoped<IAuditRepository, AuditRepository>();
+builder.Services.AddScoped<IAuditOrchestrator, AuditOrchestrator>();
+builder.Services.AddHostedService<FiscalIngestionWorker>();
+builder.Services.AddHostedService<FiscalAuditWorker>();
+builder.Services.AddSingleton<ReturnAuditAnalyzer>();
+builder.Services.AddScoped<ReturnAuditProcessor>();
+builder.Services.AddSingleton<IRouteDistanceService, RouteDistanceService>();
 
 builder.Services.AddSignalR();
 
