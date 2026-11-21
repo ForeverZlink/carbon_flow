@@ -32,7 +32,8 @@ namespace CarbonEngine.Infrastructure.Migrations
 
                     b.Property<string>("AccessKey")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(44)
+                        .HasColumnType("character varying(44)")
                         .HasColumnName("access_key");
 
                     b.Property<bool>("Active")
@@ -53,6 +54,11 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deactivated_at");
 
+                    b.Property<string>("DestinationMunCode")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("destination_mun_code");
+
                     b.Property<int>("DocumentModel")
                         .HasColumnType("integer")
                         .HasColumnName("document_model");
@@ -69,6 +75,60 @@ namespace CarbonEngine.Infrastructure.Migrations
                     b.Property<Guid>("IdGuidBlockAudit")
                         .HasColumnType("uuid")
                         .HasColumnName("id_guid_block_audit");
+
+                    b.Property<string>("LossReasonCategory")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("loss_reason_category");
+
+                    b.Property<string>("LossReasonSummary")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("loss_reason_summary");
+
+                    b.Property<string>("OriginMunCode")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("origin_mun_code");
+
+                    b.Property<int>("ProcessingStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("processing_status");
+
+                    b.Property<decimal>("RouteDistanceKm")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("route_distance_km");
+
+                    b.Property<decimal>("TotalCo2eKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("total_co2e_kg");
+
+                    b.Property<decimal>("TotalDeadFreightCo2eKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("total_dead_freight_co2e_kg");
+
+                    b.Property<decimal>("TotalDisposalCo2eKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("total_disposal_co2e_kg");
+
+                    b.Property<decimal>("TotalEmbeddedFoodCo2eKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("total_embedded_food_co2e_kg");
+
+                    b.Property<decimal>("TotalFinancialLossBrl")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("total_financial_loss_brl");
+
+                    b.Property<decimal>("TotalReturnedWeightKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("total_returned_weight_kg");
 
                     b.HasKey("Id")
                         .HasName("pk_audit_documents");
@@ -87,6 +147,371 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasFilter("\"active\" = true");
 
                     b.ToTable("audit_documents", (string)null);
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.AuditItemEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AuditId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("audit_id");
+
+                    b.Property<string>("CFOP")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("cfop");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<decimal>("DeadFreightCo2eKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("dead_freight_co2e_kg");
+
+                    b.Property<int>("DiscrepancyFlags")
+                        .HasColumnType("integer")
+                        .HasColumnName("discrepancy_flags");
+
+                    b.Property<decimal>("DisposalCo2eKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("disposal_co2e_kg");
+
+                    b.Property<int>("DisposalDestination")
+                        .HasColumnType("integer")
+                        .HasColumnName("disposal_destination");
+
+                    b.Property<string>("Ean")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("ean");
+
+                    b.Property<decimal>("EmbeddedFoodCo2eKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("embedded_food_co2e_kg");
+
+                    b.Property<string>("EmissionCategoryName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("emission_category_name");
+
+                    b.Property<int>("MatchStrategy")
+                        .HasColumnType("integer")
+                        .HasColumnName("match_strategy");
+
+                    b.Property<string>("Ncm")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("ncm");
+
+                    b.Property<Guid?>("OriginalSaleItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_sale_item_id");
+
+                    b.Property<decimal>("PhysicalLossPercent")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("physical_loss_percent");
+
+                    b.Property<string>("ProductDescription")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("product_description");
+
+                    b.Property<bool>("RequiresRefrigeration")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_refrigeration");
+
+                    b.Property<Guid>("ReturnItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("return_item_id");
+
+                    b.Property<decimal>("ReturnedQuantity")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("returned_quantity");
+
+                    b.Property<decimal>("ReturnedTotalValue")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("returned_total_value");
+
+                    b.Property<string>("ReturnedUnit")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("returned_unit");
+
+                    b.Property<decimal>("ReturnedUnitPrice")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("returned_unit_price");
+
+                    b.Property<decimal>("ReturnedWeightKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("returned_weight_kg");
+
+                    b.Property<decimal>("SoldQuantity")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("sold_quantity");
+
+                    b.Property<decimal>("SoldTotalValue")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("sold_total_value");
+
+                    b.Property<string>("SoldUnit")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("sold_unit");
+
+                    b.Property<decimal>("SoldUnitPrice")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("sold_unit_price");
+
+                    b.Property<decimal>("SoldWeightKg")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("sold_weight_kg");
+
+                    b.Property<decimal>("UnitPriceDifference")
+                        .HasPrecision(15, 4)
+                        .HasColumnType("numeric(15,4)")
+                        .HasColumnName("unit_price_difference");
+
+                    b.HasKey("Id")
+                        .HasName("pk_audit_items");
+
+                    b.HasIndex("AuditId")
+                        .HasDatabaseName("ix_audit_items_audit_id");
+
+                    b.HasIndex("Ncm")
+                        .HasDatabaseName("ix_audit_items_ncm");
+
+                    b.HasIndex("OriginalSaleItemId")
+                        .HasDatabaseName("ix_audit_items_original_sale_item_id");
+
+                    b.HasIndex("ReturnItemId")
+                        .HasDatabaseName("ix_audit_items_return_item_id");
+
+                    b.ToTable("audit_items", (string)null);
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.AuditStopWordEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("active");
+
+                    b.Property<string>("Word")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("word");
+
+                    b.HasKey("Id")
+                        .HasName("pk_audit_stop_words");
+
+                    b.HasIndex("Word")
+                        .IsUnique()
+                        .HasDatabaseName("ix_audit_stop_words_word");
+
+                    b.ToTable("audit_stop_words", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000001"),
+                            Active = true,
+                            Word = "CX"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000002"),
+                            Active = true,
+                            Word = "CAIXA"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000003"),
+                            Active = true,
+                            Word = "KG"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000004"),
+                            Active = true,
+                            Word = "UN"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000005"),
+                            Active = true,
+                            Word = "UND"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000006"),
+                            Active = true,
+                            Word = "FD"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000007"),
+                            Active = true,
+                            Word = "FARDO"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000008"),
+                            Active = true,
+                            Word = "SC"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000009"),
+                            Active = true,
+                            Word = "SACO"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000010"),
+                            Active = true,
+                            Word = "PCT"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000011"),
+                            Active = true,
+                            Word = "PACOTE"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000012"),
+                            Active = true,
+                            Word = "DE"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000013"),
+                            Active = true,
+                            Word = "DA"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000014"),
+                            Active = true,
+                            Word = "DO"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000015"),
+                            Active = true,
+                            Word = "COM"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000016"),
+                            Active = true,
+                            Word = "TIPO"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000017"),
+                            Active = true,
+                            Word = "EXTRA"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000018"),
+                            Active = true,
+                            Word = "ESP"
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-000000000019"),
+                            Active = true,
+                            Word = "ESPECIAL"
+                        });
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.EmissionFactorEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("AverageWeightPerBoxKg")
+                        .HasPrecision(10, 3)
+                        .HasColumnType("numeric(10,3)")
+                        .HasColumnName("average_weight_per_box_kg");
+
+                    b.Property<string>("CategoryName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("category_name");
+
+                    b.Property<decimal>("CompostingCo2ePerKg")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("composting_co2e_per_kg");
+
+                    b.Property<decimal>("LandfillCo2ePerKg")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("landfill_co2e_per_kg");
+
+                    b.Property<string>("NcmPrefix")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("ncm_prefix");
+
+                    b.Property<decimal>("ProductionCo2ePerKg")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("production_co2e_per_kg");
+
+                    b.Property<bool>("RequiresRefrigeration")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_refrigeration");
+
+                    b.Property<string>("SourceReference")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_reference");
+
+                    b.HasKey("Id")
+                        .HasName("pk_emission_factors");
+
+                    b.HasIndex("NcmPrefix")
+                        .IsUnique()
+                        .HasDatabaseName("ix_emission_factors_ncm_prefix");
+
+                    b.ToTable("emission_factors", (string)null);
                 });
 
             modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.FiscalDocumentEntity", b =>
@@ -216,6 +641,10 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasColumnType("character varying(8)")
                         .HasColumnName("ncm");
 
+                    b.Property<int>("NItem")
+                        .HasColumnType("integer")
+                        .HasColumnName("n_item");
+
                     b.Property<Guid>("Nfe55Id")
                         .HasColumnType("uuid")
                         .HasColumnName("nfe55id");
@@ -291,6 +720,72 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasDatabaseName("ix_nfe_55_volumes_nfe55id");
 
                     b.ToTable("nfe_55_volumes", (string)null);
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.TransportEmissionFactorEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("active");
+
+                    b.Property<decimal>("Co2ePerTonKm")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("co2e_per_ton_km");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("SourceReference")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_reference");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transport_emission_factors");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_transport_emission_factors_code");
+
+                    b.ToTable("transport_emission_factors", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111101"),
+                            Active = true,
+                            Co2ePerTonKm = 0.13m,
+                            Code = "DRY_TRUCK",
+                            Description = "Caminhão Baú Seco (Diesel)",
+                            SourceReference = "GHG Protocol Brasil"
+                        },
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111102"),
+                            Active = true,
+                            Co2ePerTonKm = 0.21m,
+                            Code = "REFRIGERATED_TRUCK",
+                            Description = "Caminhão Refrigerado (Diesel + Fluido)",
+                            SourceReference = "GHG Protocol Brasil"
+                        });
                 });
 
             modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.Cte57Entity", b =>
@@ -439,6 +934,11 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("mod_frete");
 
+                    b.Property<string>("NItem")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("n_item");
+
                     b.Property<long>("NNF")
                         .HasColumnType("bigint")
                         .HasColumnName("nnf");
@@ -450,6 +950,35 @@ namespace CarbonEngine.Infrastructure.Migrations
                         .HasColumnName("nat_op");
 
                     b.ToTable("nfe_55", (string)null);
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.AuditItemEntity", b =>
+                {
+                    b.HasOne("CarbonEngine.Infrastructure.Entities.AuditEntity", "Audit")
+                        .WithMany("Items")
+                        .HasForeignKey("AuditId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_audit_items_audit_entities_audit_id");
+
+                    b.HasOne("CarbonEngine.Infrastructure.Entities.NfeItemEntity", "OriginalSaleItem")
+                        .WithMany()
+                        .HasForeignKey("OriginalSaleItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_audit_items_nfe_itens_original_sale_item_id");
+
+                    b.HasOne("CarbonEngine.Infrastructure.Entities.NfeItemEntity", "ReturnItem")
+                        .WithMany()
+                        .HasForeignKey("ReturnItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_audit_items_nfe_itens_return_item_id");
+
+                    b.Navigation("Audit");
+
+                    b.Navigation("OriginalSaleItem");
+
+                    b.Navigation("ReturnItem");
                 });
 
             modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.NfeItemEntity", b =>
@@ -609,6 +1138,11 @@ namespace CarbonEngine.Infrastructure.Migrations
 
                     b.Navigation("Emit")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.AuditEntity", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.Nfe55Entity", b =>
