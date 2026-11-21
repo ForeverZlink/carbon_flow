@@ -2,11 +2,17 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CarbonEngine.Core\CarbonEngine.Core.csproj" />
+    <ProjectReference Include="..\CarbonEngine.Fiscal\CarbonEngine.Fiscal.csproj" />
+    <ProjectReference Include="..\CarbonEngine.Infrastructure\CarbonEngine.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Pgvector.EntityFrameworkCore" Version="0.3.0" />
     <PackageReference Include="StackExchange.Redis" Version="3.4.31" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="NovaPasta\" />
   </ItemGroup>
 
   <PropertyGroup>
