@@ -1,5 +1,7 @@
-﻿using CarbonEngine.Core;
+using CarbonEngine.Core;
 using CarbonEngine.Core.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CarbonEngine.Infrastructure.Entities;
 
@@ -256,4 +258,52 @@ public class AuditStopWordEntity
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Word { get; set; } = string.Empty;
     public bool Active { get; set; } = true;
+}
+
+public class RouteDistanceCacheEntity
+{
+    public string OriginCep { get; set; } = string.Empty;
+    public string OriginIbgeCode { get; set; } = string.Empty;
+    public string DestinationCep { get; set; } = string.Empty;
+    public string DestinationIbgeCode { get; set; } = string.Empty;
+
+    public double OriginLat { get; set; }
+    public double OriginLon { get; set; }
+    public double DestinationLat { get; set; }
+    public double DestinationLon { get; set; }
+
+    public decimal DistanceKm { get; set; }
+    public string Source { get; set; } = "OSRM";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class SecondaryReceiverEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Nome { get; set; } = string.Empty;
+    public string Tipo { get; set; } = "ATACAREJO"; // ATACAREJO | COZINHA | BANCO_ALIMENTOS | COMPOSTAGEM
+    public double Lat { get; set; }
+    public double Lng { get; set; }
+    public string RegiaoDoca { get; set; } = string.Empty;
+    public string? IbgeCode { get; set; }
+    public string Endereco { get; set; } = string.Empty;
+    public string? ContatoTelefone { get; set; }
+    public decimal CapacidadeRecebimentoKg { get; set; } = 2000m;
+    public bool Active { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class SystemSettingEntity
+{
+    public string Key { get; set; } = "DEFAULT";
+    public decimal UrbanSpeedKmh { get; set; } = 38.0m;
+    public string GwpVersion { get; set; } = "IPCC AR6 (GWP-100: CH4 = 27.9)";
+    public string GwpFonte { get; set; } = "IPCC AR6 WG1 Table 7.15";
+    public int ScoreCritica { get; set; } = 40;
+    public int ScoreAlta { get; set; } = 20;
+    public int ScoreMedia { get; set; } = 8;
+    public int ScoreBaixa { get; set; } = 3;
+    public decimal DiscountRecoveryPct { get; set; } = 72m;
+    public decimal CompostingCh4AbatementPct { get; set; } = 85m;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }

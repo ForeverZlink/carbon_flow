@@ -20,7 +20,9 @@ public record FiscalNoteInput(
     Guid Id,
     string AccessKey,
     decimal? TotalNetWeightKg, // Soma de Volumes.PesoL
-    IReadOnlyList<FiscalItemInput> Items
+    IReadOnlyList<FiscalItemInput> Items,
+    string? EmitCnpj = null,
+    string? DestCnpj = null
 );
 
 public record EmissionFactorInput(
