@@ -1,0 +1,110 @@
+using CarbonEngine.Infrastructure.Entities;
+using CarbonEngine.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CarbonEngine.Api.Infrastructure;
+
+/// <summary>
+/// Garante no startup que as tabelas auxiliares (secondary_receivers e system_settings)
+/// existam no PostgreSQL e estejam populadas com cobertura multi-estado (SP, RJ, PR, MG),
+/// evitando erros caso uma migration manual ainda não tenha sido executada.
+/// </summary>
+public static class DatabaseBootstrapExtensions
+{
+    public static async Task EnsureAuxiliaryTablesAndSeedsAsync(this WebApplication app)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CarbonDbContext>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DatabaseBootstrap");
+
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS secondary_receivers (
+                    id uuid PRIMARY KEY,
+                    nome varchar(160) NOT NULL,
+                    tipo varchar(30) NOT NULL,
+                    lat double precision NOT NULL,
+                    lng double precision NOT NULL,
+                    regiao_doca varchar(80) NOT NULL,
+                    ibge_code varchar(7) NULL,
+                    endereco varchar(240) NOT NULL,
+                    contato_telefone varchar(40) NULL,
+                    capacidade_recebimento_kg numeric(12,2) NOT NULL DEFAULT 2000,
+                    active boolean NOT NULL DEFAULT true,
+                    created_at_utc timestamp with time zone NOT NULL DEFAULT now()
+                );
+
+                CREATE TABLE IF NOT EXISTS system_settings (
+                    key varchar(40) PRIMARY KEY,
+                    urban_speed_kmh numeric(6,2) NOT NULL DEFAULT 38.0,
+                    gwp_version varchar(80) NOT NULL DEFAULT 'IPCC AR6 (GWP-100: CH4 = 27.9)',
+                    gwp_fonte varchar(160) NOT NULL DEFAULT 'IPCC AR6 WG1 Table 7.15',
+                    score_critica integer NOT NULL DEFAULT 40,
+                    score_alta integer NOT NULL DEFAULT 20,
+                    score_media integer NOT NULL DEFAULT 8,
+                    score_baixa integer NOT NULL DEFAULT 3,
+                    discount_recovery_pct numeric(5,2) NOT NULL DEFAULT 72,
+                    composting_ch4_abatement_pct numeric(5,2) NOT NULL DEFAULT 85,
+                    updated_at_utc timestamp with time zone NOT NULL DEFAULT now()
+                );
+                """);
+
+            if (!await db.SystemSettings.AnyAsync())
+            {
+                db.SystemSettings.Add(new SystemSettingEntity
+                {
+                    Key = "DEFAULT",
+                    UrbanSpeedKmh = 38.0m,
+                    GwpVersion = "IPCC AR6 (GWP-100: CH4 = 27.9)",
+                    GwpFonte = "IPCC AR6 WG1 Table 7.15",
+                    ScoreCritica = 40,
+                    ScoreAlta = 20,
+                    ScoreMedia = 8,
+                    ScoreBaixa = 3,
+                    DiscountRecoveryPct = 72m,
+                    CompostingCh4AbatementPct = 85m,
+                    UpdatedAtUtc = DateTime.UtcNow
+                });
+                await db.SaveChangesAsync();
+            }
+
+            if (!await db.SecondaryReceivers.AnyAsync())
+            {
+                db.SecondaryReceivers.AddRange(GetInitialReceivers());
+                await db.SaveChangesAsync();
+                logger.LogInformation("Seed inicial de secondary_receivers aplicado (SP, RJ, PR, MG).");
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Não foi possível executar bootstrap auxiliar das tabelas no startup.");
+        }
+    }
+
+    private static List<SecondaryReceiverEntity> GetInitialReceivers() =>
+    [
+        // São Paulo / Campinas (SP)
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000001"), Nome = "CEASA Campinas — Entreposto Secundário FLV", Tipo = "ATACAREJO", Lat = -22.8428, Lng = -47.1058, RegiaoDoca = "Campinas - SP", IbgeCode = "3509502", Endereco = "Rod. Dom Pedro I, km 140,5 - Campinas/SP", ContatoTelefone = "(19) 3746-1000", CapacidadeRecebimentoKg = 4500m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000002"), Nome = "Atacarejo BomPreço Sumaré (Venda Rápida)", Tipo = "ATACAREJO", Lat = -22.8219, Lng = -47.1668, RegiaoDoca = "Campinas - SP", IbgeCode = "3552403", Endereco = "Av. Rebouças, 1890 - Sumaré/SP", ContatoTelefone = "(19) 3873-2200", CapacidadeRecebimentoKg = 2800m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000003"), Nome = "Mesa Brasil SESC Campinas", Tipo = "BANCO_ALIMENTOS", Lat = -22.9056, Lng = -47.0608, RegiaoDoca = "Campinas - SP", IbgeCode = "3509502", Endereco = "Rua Dom José I, 270 - Bonfim, Campinas/SP", ContatoTelefone = "(19) 3737-1500", CapacidadeRecebimentoKg = 2200m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000004"), Nome = "BioCiclo Compostagem Paulínia", Tipo = "COMPOSTAGEM", Lat = -22.7611, Lng = -47.1542, RegiaoDoca = "Campinas - SP", IbgeCode = "3536505", Endereco = "Estrada Municipal PLN-339 - Paulínia/SP", ContatoTelefone = "(19) 3844-8900", CapacidadeRecebimentoKg = 10000m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000005"), Nome = "CEAGESP São Paulo — Banco de Alimentos", Tipo = "BANCO_ALIMENTOS", Lat = -23.5364, Lng = -46.7367, RegiaoDoca = "São Paulo - SP", IbgeCode = "3550308", Endereco = "Av. Dr. Gastão Vidigal, 1946 - Vila Leopoldina, SP", ContatoTelefone = "(11) 3643-3700", CapacidadeRecebimentoKg = 6000m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000006"), Nome = "Cozinha Central Sabor & Saúde (SP)", Tipo = "COZINHA", Lat = -23.5505, Lng = -46.6333, RegiaoDoca = "São Paulo - SP", IbgeCode = "3550308", Endereco = "Av. do Estado, 4200 - São Paulo/SP", ContatoTelefone = "(11) 3228-4100", CapacidadeRecebimentoKg = 1800m },
+
+        // Rio de Janeiro / Teresópolis (RJ)
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000007"), Nome = "CEASA-RJ Entreposto Teresópolis", Tipo = "ATACAREJO", Lat = -22.4123, Lng = -42.9656, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Estrada Rio-Bahia, km 81 - Teresópolis/RJ", ContatoTelefone = "(21) 2642-3100", CapacidadeRecebimentoKg = 4000m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000008"), Nome = "Mesa Brasil SESC Serra (Teresópolis)", Tipo = "BANCO_ALIMENTOS", Lat = -22.4165, Lng = -42.9752, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Av. Delfim Moreira, 749 - Várzea, Teresópolis/RJ", ContatoTelefone = "(21) 2743-6959", CapacidadeRecebimentoKg = 1800m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000009"), Nome = "Cozinha Comunitária Serra Verde (RJ)", Tipo = "COZINHA", Lat = -22.4041, Lng = -42.9610, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Rua São Pedro, 410 - São Pedro, Teresópolis/RJ", ContatoTelefone = "(21) 2641-1200", CapacidadeRecebimentoKg = 1200m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000010"), Nome = "EcoSerra Compostagem Orgânica", Tipo = "COMPOSTAGEM", Lat = -22.3850, Lng = -42.9420, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Estrada Teresópolis-Friburgo, km 12 - RJ", ContatoTelefone = "(21) 2644-5500", CapacidadeRecebimentoKg = 8000m },
+
+        // Paraná / Curitiba / São José dos Pinhais (PR)
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000011"), Nome = "CEASA Paraná — Unidade Curitiba / SJP", Tipo = "ATACAREJO", Lat = -25.5522, Lng = -49.2611, RegiaoDoca = "São José dos Pinhais - PR", IbgeCode = "4125506", Endereco = "BR-116, km 111 - Tatuquara / SJP - PR", ContatoTelefone = "(41) 3348-6690", CapacidadeRecebimentoKg = 5000m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000012"), Nome = "Banco de Alimentos Mesa Brasil SESC PR", Tipo = "BANCO_ALIMENTOS", Lat = -25.5349, Lng = -49.2064, RegiaoDoca = "São José dos Pinhais - PR", IbgeCode = "4125506", Endereco = "Av. Rui Barbosa, 5800 - São José dos Pinhais/PR", ContatoTelefone = "(41) 3586-5250", CapacidadeRecebimentoKg = 2500m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000013"), Nome = "Cozinha Industrial Araucária Sul", Tipo = "COZINHA", Lat = -25.5280, Lng = -49.1950, RegiaoDoca = "São José dos Pinhais - PR", IbgeCode = "4125506", Endereco = "Rua Joinville, 2900 - SJP/PR", ContatoTelefone = "(41) 3282-1900", CapacidadeRecebimentoKg = 1500m },
+
+        // Minas Gerais / Pouso Alegre (MG)
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000014"), Nome = "CEASA Sul de Minas — Pouso Alegre", Tipo = "ATACAREJO", Lat = -22.2300, Lng = -45.9364, RegiaoDoca = "Pouso Alegre - MG", IbgeCode = "3152501", Endereco = "Rod. Fernão Dias, km 854 - Pouso Alegre/MG", ContatoTelefone = "(35) 3429-2100", CapacidadeRecebimentoKg = 3800m },
+    ];
+}
+
