@@ -1,6 +1,8 @@
-﻿using System.IO.Compression;
+using System.IO.Compression;
+using System.Xml;
 using CarbonEngine.Core.Domain;
 using CarbonEngine.Core.Queues;
+using CarbonEngine.Core.Security;
 using CarbonEngine.Infrastructure;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -66,6 +68,25 @@ public static class IngestionEndpoints
                     totalBytes += content.Length;
                     if (totalBytes > MaxTotalBytes)
                         return Results.BadRequest(new { error = "Conteúdo descompactado excede o limite do lote." });
+
+                    // Validação obrigatória OWASP contra XXE e XML Bomb / DoS
+                    var xmlReaderSettings = new XmlReaderSettings
+                    {
+                        DtdProcessing = DtdProcessing.Prohibit,
+                        XmlResolver = null,
+                        MaxCharactersInDocument = 5_000_000
+                    };
+                    try
+                    {
+                        using var xmlStream = new MemoryStream(content, writable: false);
+                        using var xmlReader = XmlReader.Create(xmlStream, xmlReaderSettings);
+                        while (xmlReader.Read()) { }
+                    }
+                    catch (XmlException)
+                    {
+                        ignorados++;
+                        continue;
+                    }
 
                     // Channel bounded: se o worker estiver lento, aqui espera (backpressure)
                     await queue.EnqueueAsync(new FiscalXmlItem(
