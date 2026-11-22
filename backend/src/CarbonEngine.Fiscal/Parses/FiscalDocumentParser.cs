@@ -1,4 +1,5 @@
-﻿using CarbonEngine.Core;
+using CarbonEngine.Core;
+using CarbonEngine.Core.Security;
 using CarbonEngine.Fiscal.Interfaces;
 using Microsoft.Extensions.Logging;
 using System;
@@ -27,6 +28,18 @@ public sealed class FiscalDocumentParser : IFiscalDocumentParser
         {
             _logger.LogWarning("Payload XML vazio recebido no FiscalDocumentParser.");
             return null;
+        }
+
+        // Prevenção obrigatória contra XXE e DoS (DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 5_000_000)
+        var securityCheck = SecureXmlValidator.ValidateXmlPayload(xmlBytes);
+        if (!securityCheck.IsSafe)
+        {
+            _logger.LogWarning("XML bloqueado na validação de segurança OWASP: {Motivo}", securityCheck.ErrorMessage);
+            return new FailedFiscalDocument(
+                TypeDocumentBR.NFE55,
+                FiscalParseStatus.DeserializationError,
+                ProcessingMessage: "XML rejeitado por política de segurança (XXE/DoS).",
+                ErrorMessage: securityCheck.ErrorMessage ?? "XML inválido.");
         }
 
         var typeDocument = GetTypeDocumentBR(xmlBytes);
