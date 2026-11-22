@@ -3,6 +3,7 @@ import {
   FiscalAuditRecord,
   WhatIfScenario,
   MonthlyTrendPoint,
+  RefusedLoadIncident,
 } from '@/types/carbon';
 
 export const HEADQUARTERS_PLANT = {
@@ -17,10 +18,175 @@ export const HEADQUARTERS_PLANT = {
   endereco: 'Av. Dr. Gastão Vidigal — Vila Leopoldina (Polo CEAGESP), São Paulo/SP',
 };
 
+export const PERISHABLE_PRODUCTS_CATALOG = [
+  {
+    ncm: '0702.00.00',
+    label: 'Tomate (0702.00.00)',
+    productName: 'Tomate Italiano / Saladete Fresco',
+    productionCo2ePerKg: 1.35,
+    landfillMethaneCo2ePerKg: 0.6,
+  },
+  {
+    ncm: '0705.11.00',
+    label: 'Folhosos (0705.11.00)',
+    productName: 'Alface Americana & Folhosas Hidropônicas',
+    productionCo2ePerKg: 1.05,
+    landfillMethaneCo2ePerKg: 0.57,
+  },
+  {
+    ncm: '0810.10.00',
+    label: 'Morango (0810.10.00)',
+    productName: 'Morango Fresco Bandeja 250g',
+    productionCo2ePerKg: 1.68,
+    landfillMethaneCo2ePerKg: 0.67,
+  },
+  {
+    ncm: '0201.30.00',
+    label: 'Carne Bovina (0201.30.00)',
+    productName: 'Carne Bovina Resfriada Sem Osso',
+    productionCo2ePerKg: 24.5,
+    landfillMethaneCo2ePerKg: 0.85,
+  },
+  {
+    ncm: '0406.10.10',
+    label: 'Laticínios (0406.10.10)',
+    productName: 'Queijo Mussarela & Laticínios Refrigerados',
+    productionCo2ePerKg: 8.2,
+    landfillMethaneCo2ePerKg: 0.72,
+  },
+] as const;
+
+export const ROUTE_TARGET_LOCATIONS = [
+  {
+    id: 'loc-saborcorp-campinas',
+    name: 'Cozinha Industrial SaborCorp — Campinas (a 6,4 km da doca)',
+    kind: 'REDIRECT_DISCOUNT' as const,
+  },
+  {
+    id: 'loc-agropolpas-ribeirao',
+    name: 'AgroPolpas & Sucos Naturais — Ribeirão Preto (a 8,2 km da doca)',
+    kind: 'REDIRECT_DISCOUNT' as const,
+  },
+  {
+    id: 'loc-atacarejo-baixada',
+    name: 'Rede Atacarejo Regional — Baixada / Interior (a 5,1 km da doca)',
+    kind: 'REDIRECT_DISCOUNT' as const,
+  },
+  {
+    id: 'loc-mesa-brasil-sesc',
+    name: 'Programa Mesa Brasil SESC / Banco de Alimentos (a 4,5 km da doca)',
+    kind: 'FOOD_BANK_DONATION' as const,
+  },
+  {
+    id: 'loc-banco-alimentos-municipal',
+    name: 'Banco Municipal de Alimentos & Cozinha Solidária (a 4,8 km da doca)',
+    kind: 'FOOD_BANK_DONATION' as const,
+  },
+];
+
+export const INITIAL_REFUSED_LOAD_INCIDENTS: RefusedLoadIncident[] = [
+  {
+    id: 'inc-001',
+    source: 'XML_NFE',
+    nfeNumber: '000.019.284',
+    accessKey: '35260345987102001488550010000192841008471920',
+    clientName: 'Rede SuperSul — Loja Campinas',
+    clientId: 'cli-campinas-01',
+    routeDistanceKm: 98,
+    ncm: '0702.00.00',
+    productName: 'Tomate Italiano Saladete Fresco (140 CX)',
+    refusedWeightKg: 2800,
+    loadValueBrl: 15350,
+    deadFreightBrl: 1450,
+    infCplRaw:
+      'DEVOLUCAO PARCIAL REF NF 184920 - VEICULO CHEGOU FORA DA JANELA AGENDADA, ESPERA 4H20 NA FILA, PRODUTO FIRME COM LEVE MATURACAO (140 CX PLASTICAS).',
+    aiClassification: 'DOCK_DELAY',
+    suggestedUsabilityPercent: 90,
+    emissions: {
+      transportCo2eKg: 64.8,
+      productionCo2eKg: 3780.0,
+      landfillMethaneCo2eKg: 1680.0,
+    },
+    status: 'PENDING',
+  },
+  {
+    id: 'inc-002',
+    source: 'XML_NFE',
+    nfeNumber: '000.044.812',
+    accessKey: '35260317441890000819550020000448121009918231',
+    clientName: 'Hiper Vale Verde — Ribeirão Preto',
+    clientId: 'cli-ribeirao-02',
+    routeDistanceKm: 315,
+    ncm: '0810.10.00',
+    productName: 'Morango Fresco Bandeja 250g (600 CX)',
+    refusedWeightKg: 600,
+    loadValueBrl: 17400,
+    deadFreightBrl: 1800,
+    infCplRaw:
+      'RECUSA TOTAL NF 185109 - TERMOMETRO DO BAU MARCOU 9,8 GRAUS NA ABERTURA DE PORTA. CONDENSACAO NAS BANDEJAS SUPERIORES (APROPRIADO PARA POLPA/PROCESSAMENTO).',
+    aiClassification: 'COLD_CHAIN_BREAK',
+    suggestedUsabilityPercent: 65,
+    emissions: {
+      transportCo2eKg: 44.6,
+      productionCo2eKg: 1008.0,
+      landfillMethaneCo2eKg: 402.0,
+    },
+    status: 'PENDING',
+  },
+  {
+    id: 'inc-003',
+    source: 'XML_NFE',
+    nfeNumber: '000.012.904',
+    accessKey: '35260333190482000371550010000129041006431982',
+    clientName: 'Atacarejo Bom Preço — S. J. dos Campos',
+    clientId: 'cli-sjc-03',
+    routeDistanceKm: 94,
+    ncm: '0705.11.00',
+    productName: 'Alface Americana & Rúcula Hidropônica (180 Engradados)',
+    refusedWeightKg: 864,
+    loadValueBrl: 7100,
+    deadFreightBrl: 750,
+    infCplRaw:
+      'DEVOLUCAO REF NF 186002 - DIVERGENCIA CADASTRO UNIDADE COMERCIAL NO SISTEMA RECEBIMENTO LOJA (PRODUTO INTEGRO E REFRIGERADO).',
+    aiClassification: 'COMMERCIAL_ERROR',
+    suggestedUsabilityPercent: 95,
+    emissions: {
+      transportCo2eKg: 19.2,
+      productionCo2eKg: 907.2,
+      landfillMethaneCo2eKg: 492.5,
+    },
+    status: 'PENDING',
+  },
+  {
+    id: 'inc-004',
+    source: 'XML_NFE',
+    nfeNumber: '000.008.419',
+    accessKey: '35260358412900000112550010000084191003491827',
+    clientName: 'Rede Litoral — Santos',
+    clientId: 'cli-santos-04',
+    routeDistanceKm: 78,
+    ncm: '0804.50.20',
+    productName: 'Mamão Formosa & Manga Palmer Selecionada',
+    refusedWeightKg: 1450,
+    loadValueBrl: 8500,
+    deadFreightBrl: 925,
+    infCplRaw:
+      'DEVOLUCAO PARCIAL REF NF 186890 - CAIXAS INFERIORES COM AMASSAMENTO LEVE E MATURACAO ACIMA DO PADRAO DE GONDOLA.',
+    aiClassification: 'PHYSICAL_DAMAGE',
+    suggestedUsabilityPercent: 75,
+    emissions: {
+      transportCo2eKg: 26.7,
+      productionCo2eKg: 1305.0,
+      landfillMethaneCo2eKg: 841.0,
+    },
+    status: 'PENDING',
+  },
+];
+
 export const INITIAL_SUPPLIERS: SupplierNode[] = [
   {
     id: 'cli-campinas-01',
-    cardCode: 'CLI-00412',
+    codigoCliente: 'CLI-00412',
     razaoSocial: 'REDE SUPERSUL VAREJO ALIMENTAR S.A. (LOJA CAMPINAS)',
     nomeFantasia: 'Rede SuperSul — Doca Campinas (22% Dev)',
     cnpj: '45.987.102/0014-88',
@@ -40,8 +206,8 @@ export const INITIAL_SUPPLIERS: SupplierNode[] = [
     modalTransporte: 'Caminhão Baú Refrigerado 3/4 (Ida + Volta Morta)',
     combustivelFrota: 'Diesel S10 (Refrigeração ThermoKing)',
     pesoTotalTon: 31.2,
-    emissaoComprasTon: 54.6, // Alimento perdido (cultivo + metano aterro)
-    emissaoFreteTon: 3.1,    // Frete morto ida + volta
+    emissaoComprasTon: 54.6,
+    emissaoFreteTon: 3.1,
     emissaoTotalTon: 57.7,
     tkmTotal: 6115,
     efficiency: 'critical',
@@ -60,7 +226,7 @@ export const INITIAL_SUPPLIERS: SupplierNode[] = [
   },
   {
     id: 'cli-ribeirao-02',
-    cardCode: 'CLI-00891',
+    codigoCliente: 'CLI-00891',
     razaoSocial: 'HIPERMERCADOS VALE VERDE LTDA (CD RIBEIRÃO PRETO)',
     nomeFantasia: 'Hiper Vale Verde — Ribeirão Preto (18% Dev)',
     cnpj: '17.441.890/0008-19',
@@ -100,7 +266,7 @@ export const INITIAL_SUPPLIERS: SupplierNode[] = [
   },
   {
     id: 'cli-sjc-03',
-    cardCode: 'CLI-00304',
+    codigoCliente: 'CLI-00304',
     razaoSocial: 'ATACAREJO BOM PREÇO VALE DO PARAÍBA S.A.',
     nomeFantasia: 'Atacarejo Bom Preço — S. J. dos Campos (9% Dev)',
     cnpj: '33.190.482/0003-71',
@@ -140,7 +306,7 @@ export const INITIAL_SUPPLIERS: SupplierNode[] = [
   },
   {
     id: 'cli-santos-04',
-    cardCode: 'CLI-00519',
+    codigoCliente: 'CLI-00519',
     razaoSocial: 'SUPERMERCADOS LITORAL SUL PAULISTA LTDA',
     nomeFantasia: 'Rede Litoral — Santos (7% Dev)',
     cnpj: '58.412.900/0001-12',
@@ -180,7 +346,7 @@ export const INITIAL_SUPPLIERS: SupplierNode[] = [
   },
   {
     id: 'cli-sorocaba-05',
-    cardCode: 'CLI-00108',
+    codigoCliente: 'CLI-00108',
     razaoSocial: 'MERCADÃO HORTOFRUTI SOROCABA S.A.',
     nomeFantasia: 'Mercadão Sorocaba — Doca Agendada (2,1% Dev)',
     cnpj: '09.712.334/0001-55',
@@ -242,7 +408,7 @@ export const WHAT_IF_SCENARIOS: WhatIfScenario[] = [
       'Quando a NF-e de devolução (finNFe=4) é emitida na doca do SuperSul Campinas, o caminhão redireciona a carga imediatamente para a Cozinha Industrial SaborCorp (a apenas 6,4 km). Salva o alimento com 70% do valor comercial, zera o metano em aterro sanitário e elimina o frete morto de retorno para São Paulo.',
     fornecedorNovo: {
       id: 'cli-campinas-otimizado',
-      cardCode: 'CLI-00412 (Rota Escoada 15km)',
+      codigoCliente: 'CLI-00412 (Rota Escoada 15km)',
       razaoSocial: 'REDE SUPERSUL → ESCOAMENTO SECUNDÁRIO COZINHA SABORCORP (6,4 KM)',
       nomeFantasia: 'Campinas • Escoamento Raio 15km (SaborCorp)',
       cnpj: '45.987.102/0014-88',
@@ -304,7 +470,7 @@ export const WHAT_IF_SCENARIOS: WhatIfScenario[] = [
       'O Motor Preventivo identificou que 84% das devoluções de Morango (NCM 0810.10.00) em Ribeirão Preto ocorrem quando o caminhão sai do CD acima de 5°C. Ao travar a emissão do manifesto até atingir 2°C e mudar a descarga para 05h30, a quebra cai de 18,1% para 3,2%.',
     fornecedorNovo: {
       id: 'cli-ribeirao-otimizado',
-      cardCode: 'CLI-00891 (Trava Fria Ativa)',
+      codigoCliente: 'CLI-00891 (Trava Fria Ativa)',
       razaoSocial: 'HIPERMERCADOS VALE VERDE (ROTA NOTURNA PRÉ-RESFRIADA 2°C)',
       nomeFantasia: 'Ribeirão Preto • Bloqueio Preventivo Ativo (3,2% Dev)',
       cnpj: '17.441.890/0008-19',
@@ -365,7 +531,7 @@ export const WHAT_IF_SCENARIOS: WhatIfScenario[] = [
       'Corrige automaticamente antes da emissão da NF-e de saída a conversão de Caixas Plásticas (12 maços = 4,8 kg) para o Código Cliente CLI-00304, evitando devolução burocrática de caminhão carregado de folhosas.',
     fornecedorNovo: {
       id: 'cli-sjc-otimizado',
-      cardCode: 'CLI-00304 (EDI Validado)',
+      codigoCliente: 'CLI-00304 (EDI Validado)',
       razaoSocial: 'ATACAREJO BOM PREÇO SJC (CONVERSÃO CX/KG AUTOMÁTICA)',
       nomeFantasia: 'S. J. dos Campos • EDI Sanitizado (1,8% Dev)',
       cnpj: '33.190.482/0003-71',
@@ -380,7 +546,8 @@ export const WHAT_IF_SCENARIOS: WhatIfScenario[] = [
       distanciaKm: 18,
       taxaDevolucaoPct: 1.8,
       motivoPrincipalQuebra: 'Divergência Fiscal Eliminada na Pré-Emissão',
-      padraoCronicoDetectado: 'Validação automática de fator de conversão por Código Cliente + Código do Item.',
+      padraoCronicoDetectado:
+        'Validação automática de fator de conversão por Código Cliente + Código do Item.',
       modalTransporte: 'VUC Refrigerado Urbano',
       combustivelFrota: 'Diesel S10 B14',
       pesoTotalTon: 3.1,
@@ -417,7 +584,7 @@ export const INITIAL_AUDIT_RECORDS: FiscalAuditRecord[] = [
     cfop: '5202',
     dataEmissao: '2026-03-20',
     tipo: 'NF-e Devolução (finNFe=4)',
-    cardCode: 'CLI-00412',
+    codigoCliente: 'CLI-00412',
     emitenteRazaoSocial: 'REDE SUPERSUL VAREJO ALIMENTAR S.A. (CAMPINAS)',
     emitenteCnpj: '45.987.102/0014-88',
     supplierId: 'cli-campinas-01',
@@ -456,7 +623,7 @@ export const INITIAL_AUDIT_RECORDS: FiscalAuditRecord[] = [
     cfop: '5202',
     dataEmissao: '2026-03-21',
     tipo: 'NF-e Devolução (finNFe=4)',
-    cardCode: 'CLI-00891',
+    codigoCliente: 'CLI-00891',
     emitenteRazaoSocial: 'HIPERMERCADOS VALE VERDE LTDA (RIBEIRÃO PRETO)',
     emitenteCnpj: '17.441.890/0008-19',
     supplierId: 'cli-ribeirao-02',
@@ -495,7 +662,7 @@ export const INITIAL_AUDIT_RECORDS: FiscalAuditRecord[] = [
     cfop: '5353',
     dataEmissao: '2026-03-20',
     tipo: 'CT-e Frete Morto',
-    cardCode: 'CLI-00412',
+    codigoCliente: 'CLI-00412',
     emitenteRazaoSocial: 'RÁPIDOSUL LOGÍSTICA REFRIGERADA LTDA',
     emitenteCnpj: '08.419.220/0001-91',
     supplierId: 'cli-campinas-01',
@@ -532,7 +699,7 @@ export const INITIAL_AUDIT_RECORDS: FiscalAuditRecord[] = [
     cfop: '5202',
     dataEmissao: '2026-03-23',
     tipo: 'NF-e Devolução (finNFe=4)',
-    cardCode: 'CLI-00304',
+    codigoCliente: 'CLI-00304',
     emitenteRazaoSocial: 'ATACAREJO BOM PREÇO VALE DO PARAÍBA S.A. (SJC)',
     emitenteCnpj: '33.190.482/0003-71',
     supplierId: 'cli-sjc-03',
@@ -571,7 +738,7 @@ export const INITIAL_AUDIT_RECORDS: FiscalAuditRecord[] = [
     cfop: '5202',
     dataEmissao: '2026-03-25',
     tipo: 'NF-e Devolução (finNFe=4)',
-    cardCode: 'CLI-00519',
+    codigoCliente: 'CLI-00519',
     emitenteRazaoSocial: 'SUPERMERCADOS LITORAL SUL PAULISTA LTDA (SANTOS)',
     emitenteCnpj: '58.412.900/0001-12',
     supplierId: 'cli-santos-04',
@@ -608,7 +775,7 @@ export const INITIAL_AUDIT_RECORDS: FiscalAuditRecord[] = [
     cfop: '5202',
     dataEmissao: '2026-03-27',
     tipo: 'NF-e Devolução (finNFe=4)',
-    cardCode: 'CLI-00108',
+    codigoCliente: 'CLI-00108',
     emitenteRazaoSocial: 'MERCADÃO HORTOFRUTI SOROCABA S.A.',
     emitenteCnpj: '09.712.334/0001-55',
     supplierId: 'cli-sorocaba-05',
@@ -650,7 +817,7 @@ export const UPLOADED_BATCH_RECORDS: FiscalAuditRecord[] = [
     cfop: '5202',
     dataEmissao: '2026-04-03',
     tipo: 'NF-e Devolução (finNFe=4)',
-    cardCode: 'CLI-00412',
+    codigoCliente: 'CLI-00412',
     emitenteRazaoSocial: 'REDE SUPERSUL VAREJO ALIMENTAR S.A. (CAMPINAS)',
     emitenteCnpj: '45.987.102/0014-88',
     supplierId: 'cli-campinas-01',

@@ -49,7 +49,7 @@ export function exportAuditWorkbookXLSX(
     'Nº Doc Devolução': r.numeroDoc,
     'Nº NF Venda Original': r.numeroNfeVendaOriginal,
     'CFOP': r.cfop,
-    'Código Cliente': r.cardCode,
+    'Código Cliente': r.codigoCliente,
     'Razão Social Cliente': r.emitenteRazaoSocial,
     'Código do Item': r.itemCode,
     'Código NCM': r.ncmCodigo,
@@ -69,7 +69,7 @@ export function exportAuditWorkbookXLSX(
 
   // Aba 3: Matriz de Clientes, % Dev e Destinos de Escoamento 15km
   const supplierMatrix = suppliers.map((s) => ({
-    'Código Cliente': s.cardCode,
+    'Código Cliente': s.codigoCliente,
     'Cliente / Rede Varejista': s.razaoSocial,
     'Município / UF': `${s.cidade} - ${s.uf}`,
     'Código do Item': s.itemCode,
@@ -139,7 +139,7 @@ export function exportOfficialReportPDF(
     startY: 49,
     head: [['Código Cliente / Rede', 'Cidade', '% Dev', 'Código do Item / NCM', 'Alimento+Aterro', 'Frete Morto', 'Prejuízo (R$)', 'Total CO2e']],
     body: suppliers.map((s) => [
-      `${s.cardCode} - ${s.nomeFantasia.slice(0, 22)}`,
+      `${s.codigoCliente} - ${s.nomeFantasia.slice(0, 22)}`,
       `${s.cidade}/${s.uf}`,
       `${s.taxaDevolucaoPct}%`,
       `${s.itemCode} (${s.ncm})`,
@@ -166,7 +166,7 @@ export function exportOfficialReportPDF(
     head: [['NF Dev / Ref Venda', 'Cód. Cliente', 'Cód. Item', 'Quebra (kg)', '% Dev', 'Motivo Extraído IA (<infCpl>)', 'Prejuízo (R$)', 'CO2e (kg)']],
     body: records.map((r) => [
       `${r.numeroDoc} -> ${r.numeroNfeVendaOriginal}`,
-      r.cardCode,
+      r.codigoCliente,
       r.itemCode,
       `${formatInteger(r.pesoKg)} kg`,
       `${r.taxaDevNotaPct}%`,

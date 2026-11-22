@@ -1,22 +1,24 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  GitFork,
   UploadCloud,
   MapPin,
   Sliders,
-  FileSearch,
   FileCheck2,
+  Settings2,
   Layers,
 } from 'lucide-react';
 import { cn, formatCurrency, formatNumber } from '@/lib/utils';
 
 export type NavigationTab =
   | 'overview'
+  | 'audit'
   | 'ingestion'
   | 'map'
   | 'simulator'
-  | 'audit'
-  | 'reports';
+  | 'reports'
+  | 'parameters';
 
 interface SidebarNavProps {
   activeTab: NavigationTab;
@@ -42,6 +44,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     label: string;
     icon: React.ElementType;
     indicator?: string;
+    badgeColor?: string;
   }[] = [
     {
       id: 'overview',
@@ -49,13 +52,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       icon: LayoutDashboard,
     },
     {
-      id: 'ingestion',
-      label: 'Importar XML (NF-e)',
-      icon: UploadCloud,
+      id: 'audit',
+      label: 'Auditoria & Cadeia Fiscal',
+      icon: GitFork,
     },
     {
       id: 'map',
-      label: 'Mapa & Raio 15km',
+      label: 'Mapa & Vida Útil',
       icon: MapPin,
     },
     {
@@ -68,14 +71,19 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           : undefined,
     },
     {
-      id: 'audit',
-      label: 'Raio-X de Devoluções',
-      icon: FileSearch,
+      id: 'reports',
+      label: 'Laudos & Evidências',
+      icon: FileCheck2,
     },
     {
-      id: 'reports',
-      label: 'Exportar Relatórios',
-      icon: FileCheck2,
+      id: 'parameters',
+      label: 'Parâmetros & Fatores',
+      icon: Settings2,
+    },
+    {
+      id: 'ingestion',
+      label: 'Importar XML (NF-e)',
+      icon: UploadCloud,
     },
   ];
 
@@ -125,7 +133,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 </div>
 
                 {item.indicator && (
-                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                  <span
+                    className={cn(
+                      'rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold',
+                      item.badgeColor ?? 'bg-emerald-600 text-white'
+                    )}
+                  >
                     {item.indicator}
                   </span>
                 )}
@@ -152,7 +165,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           </span>
         ) : (
           <span className="mt-1.5 inline-block text-[11px] text-slate-400">
-            Alimento + Aterro + Frete Morto
+            Embedded + DeadFreight + Disposal
           </span>
         )}
       </div>

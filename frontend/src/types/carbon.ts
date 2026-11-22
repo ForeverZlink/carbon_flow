@@ -4,6 +4,267 @@ export type WeightStatus = 'Direto XML' | 'IA (<infCpl>)';
 
 export type RouteEfficiency = 'efficient' | 'moderate' | 'critical' | 'optimized';
 
+export type AiIncidentClassification =
+  | 'DOCK_DELAY'
+  | 'PHYSICAL_DAMAGE'
+  | 'COLD_CHAIN_BREAK'
+  | 'COMMERCIAL_ERROR';
+
+export type TriageDestination =
+  | 'REDIRECT_DISCOUNT'
+  | 'FOOD_BANK_DONATION'
+  | 'COMPOSTING'
+  | 'LANDFILL';
+
+export interface TriageResolution {
+  incidentId: string;
+  destination: TriageDestination;
+  usabilityPercent: number;
+  targetLocationId: string;
+  targetLocationName?: string;
+  suggestedPricePerKgBrl?: number;
+  savedBrl: number;
+  savedCo2eKg: number;
+  savedCo2eRangeKg?: [number, number];
+}
+
+export interface RefusedLoadIncident {
+  id: string;
+  source: 'XML_NFE' | 'MANUAL_DOCK';
+  nfeNumber: string;
+  accessKey: string;
+  clientName: string;
+  clientId?: string;
+  routeDistanceKm: number;
+  ncm: string;
+  productName: string;
+  refusedWeightKg: number;
+  loadValueBrl: number;
+  deadFreightBrl: number;
+  infCplRaw: string;
+  aiClassification: AiIncidentClassification;
+  suggestedUsabilityPercent: number;
+  tempC?: number;
+  elapsedHours?: number;
+  docaLat?: number;
+  docaLng?: number;
+  emissions: {
+    transportCo2eKg: number;
+    productionCo2eKg: number;
+    landfillMethaneCo2eKg: number;
+  };
+  status: 'PENDING' | 'MITIGATED';
+  resolution?: TriageResolution;
+}
+
+// ============================================================================
+// NOVOS TIPOS — AUDITORIA DE INTEGRIDADE, RELÓGIO DE VIDA ÚTIL, ISÓCRONA E LAUDO
+// ============================================================================
+
+export type SeveridadeFalha = 'CRITICA' | 'ALTA' | 'MEDIA' | 'BAIXA';
+
+export type RegraAuditoriaCodigo =
+  | 'R01 REFNFE_AUSENTE_OU_DV_INVALIDO'
+  | 'R02 REFNFE_NAO_PERTENCE'
+  | 'R03 PARTES_INVERTIDAS'
+  | 'R04 QTD_DEVOLVIDA_EXCEDE_VENDIDA'
+  | 'R05 FINALIDADE_CFOP_INCOERENTE'
+  | 'R06 PRECO_DIVERGENTE'
+  | 'R07 DEVOLUCAO_DUPLICADA'
+  | 'R08 TEXTO_X_ESTRUTURA'
+  | 'R09 PRAZO_SUSPEITO'
+  | 'R10 ITEM_DIVERGENTE'
+  | 'R11 MOTIVO_VAGO'
+  | 'R12 SEM_EVIDENCIA_LOGISTICA';
+
+export interface Falha {
+  regra: string;
+  severidade: SeveridadeFalha;
+  descricao: string;
+  xpath: string;
+  encontrado: string;
+  esperado: string;
+}
+
+export type StatusIntegridadeDevolucao = 'OK' | 'SUSPEITA' | 'CRITICA';
+
+export interface Devolucao {
+  id: string;
+  numeroNfe: string;
+  chaveDevolucao: string;
+  refNFe: string;
+  clienteCod: string;
+  clienteNome: string;
+  clienteCnpj: string;
+  cidadeUf: string;
+  cfop: string;
+  ncm: string;
+  itemCod: string;
+  itemNome: string;
+  qtdDevolvidaKg: number;
+  qtdVendidaOriginalKg: number;
+  valor: number;
+  dhEmi: string;
+  infCpl: string;
+  xml: string;
+  score: number;
+  status: StatusIntegridadeDevolucao;
+  falhas: Falha[];
+}
+
+export interface ItemRecusaInput {
+  cProd: string;
+  xProd?: string;
+  ncm?: string;
+  qtdEnviadaKg?: number;
+  qtdKg: number;
+  valorUnitBrl?: number;
+}
+
+export interface Recusa {
+  id: string;
+  nfSaidaChave: string;
+  nfSaidaNumero?: string;
+  clienteCod?: string;
+  clienteNome?: string;
+  itens: {
+    cProd: string;
+    xProd?: string;
+    ncm?: string;
+    qtdEnviadaKg?: number;
+    qtdKg: number;
+    valorUnitBrl?: number;
+  }[];
+  motivo: string;
+  observacao?: string;
+  tempC: number;
+  horasDecorridas?: number;
+  docaLat: number;
+  docaLng: number;
+  docaCidade?: string;
+  distanciaKm?: number;
+  fotoPreviewUrl?: string;
+  criadoEm: string;
+}
+
+export type TipoReceptor =
+  | 'ATACAREJO'
+  | 'COZINHA'
+  | 'BANCO_ALIMENTOS'
+  | 'COMPOSTAGEM';
+
+export interface Receptor {
+  id: string;
+  nome: string;
+  tipo: TipoReceptor;
+  lat: number;
+  lng: number;
+  regiaoDoca: 'Campinas' | 'Ribeirão Preto' | 'Santos / Baixada' | 'Grande SP';
+  endereco: string;
+  capacidadeRecebimentoKg: number;
+}
+
+export interface ReceptorAlcancavel extends Receptor {
+  distanciaKm: number;
+  tempoEstimadoMinutos: number;
+  dentroDaJanela: boolean;
+}
+
+export interface NotaFiscalSaidaMock {
+  chave: string;
+  numero: string;
+  serie: string;
+  dhEmi: string;
+  clienteCod: string;
+  clienteNome: string;
+  clienteCnpj: string;
+  cidadeUf: string;
+  docaLat: number;
+  docaLng: number;
+  distanciaRotaKm: number;
+  itens: {
+    cProd: string;
+    xProd: string;
+    ncm: string;
+    qtdEnviadaKg: number;
+    valorUnitBrl: number;
+    tempIdealC: number;
+  }[];
+}
+
+export interface FatorNcmParametro {
+  ncm: string;
+  produto: string;
+  fatorProducaoKgCo2ePorKg: number;
+  incertezaMinPct: number;
+  incertezaMaxPct: number;
+  vidaUtilBaseHoras: number;
+  tempReferenciaC: number;
+  precoReferenciaBrlKg: number;
+  fonte: string;
+}
+
+export interface PesosScoreIntegridade {
+  CRITICA: number;
+  ALTA: number;
+  MEDIA: number;
+  BAIXA: number;
+}
+
+export interface ParametrosSistema {
+  fatoresNcm: FatorNcmParametro[];
+  dieselRefrigeradoKgCo2ePorTkm: {
+    valor: number;
+    incertezaMinPct: number;
+    incertezaMaxPct: number;
+    fonte: string;
+  };
+  fatorMetanoAterroKgCo2ePorKg: {
+    valor: number;
+    incertezaMinPct: number;
+    incertezaMaxPct: number;
+    fonte: string;
+  };
+  gwpVersion: 'IPCC AR6 (GWP-100: CH4 = 27.9)' | 'IPCC AR5 (GWP-100: CH4 = 28.0)';
+  gwpFonte: string;
+  recuperacaoDestinoPct: {
+    REDIRECT_DISCOUNT: { valorPct: number; fonte: string };
+    FOOD_BANK_DONATION: { valorPct: number; fonte: string };
+    COMPOSTING: { abateMetanoPct: number; fonte: string };
+    LANDFILL: { valorPct: number; fonte: string };
+  };
+  pesosScore: PesosScoreIntegridade;
+  pesosScoreFonte: string;
+  velocidadeMediaUrbanaKmh: {
+    valor: number;
+    fonte: string;
+  };
+  custoKmFreteMortoBrlPorTon: {
+    valor: number;
+    fonte: string;
+  };
+}
+
+export interface EvidenceTraceData {
+  titulo: string;
+  valorFormatado: string;
+  unidade?: string;
+  formula: string;
+  fatoresUsados: { nome: string; valor: string; fonte: string }[];
+  chaveAcesso44?: string;
+  refNFe44?: string;
+  trechoInfCpl?: string;
+  faixaIncerteza?: {
+    minFormatado: string;
+    maxFormatado: string;
+    notaMetodologica: string;
+  };
+}
+
+// ============================================================================
+// TIPOS EXISTENTES MANTIDOS
+// ============================================================================
+
 export interface SecondaryHub {
   id: string;
   nome: string;
@@ -15,7 +276,7 @@ export interface SecondaryHub {
 
 export interface SupplierNode {
   id: string;
-  codigoCliente: string; // Ex: CLI-00482
+  codigoCliente: string;
   razaoSocial: string;
   nomeFantasia: string;
   cnpj: string;
@@ -23,24 +284,24 @@ export interface SupplierNode {
   uf: string;
   ibge: string;
   coordinates: [number, number];
-  insumo: string; // Ex: Morango Bandeja, Tomate Italiano, Alface Americana
-  itemCode: string; // Ex: FLV-0089
+  insumo: string;
+  itemCode: string;
   categoriaInsumo: 'Frutas Sensíveis (NCM 08)' | 'Folhosas & Ervas (NCM 07)' | 'Legumes & Frutos (NCM 07)' | 'Raízes & Tubérculos (NCM 07)';
   ncm: string;
   distanciaKm: number;
-  taxaDevolucaoPct: number; // % Dev
+  taxaDevolucaoPct: number;
   motivoPrincipalQuebra: string;
   padraoCronicoDetectado: string;
   modalTransporte: string;
   combustivelFrota: string;
-  pesoTotalTon: number; // Toneladas devolvidas/perdidas no trimestre
-  emissaoComprasTon: number; // CO2e do Alimento Perdido (Cultivo + Metano Aterro)
-  emissaoFreteTon: number;   // CO2e do Frete Morto (Ida + Volta CT-e)
-  emissaoTotalTon: number;   // Soma Climática Total
+  pesoTotalTon: number;
+  emissaoComprasTon: number;
+  emissaoFreteTon: number;
+  emissaoTotalTon: number;
   tkmTotal: number;
   efficiency: RouteEfficiency;
   fatorEmissaoFonte: string;
-  custoFreteTrimestralBRL: number; // Prejuízo Total em R$ (Mercadoria CMV + Frete Morto)
+  custoFreteTrimestralBRL: number;
   prejuizoMercadoriaBRL: number;
   prejuizoFreteMortoBRL: number;
   hubEscoamento15km: SecondaryHub;
@@ -50,11 +311,11 @@ export interface SupplierNode {
 
 export interface FiscalAuditRecord {
   id: string;
-  chaveAcesso: string; // Chave da NF-e de Devolução (finNFe=4)
-  chaveNfeOriginalRef: string; // Tag <NFref><refNFe> da venda original (finNFe=1)
+  chaveAcesso: string;
+  chaveNfeOriginalRef: string;
   numeroDoc: string;
   numeroNfeVendaOriginal: string;
-  cfop: string; // Ex: 1202 / 5202
+  cfop: string;
   dataEmissao: string;
   tipo: DocumentType;
   codigoCliente: string;
@@ -82,7 +343,7 @@ export interface FiscalAuditRecord {
   co2eAlimentoAterroKg: number;
   co2eFreteMortoKg: number;
   co2eEmitidoKg: number;
-  valorNotaBRL: number; // Prejuízo financeiro (R$ CMV + Frete)
+  valorNotaBRL: number;
   loteOrigem?: string;
 }
 
@@ -99,16 +360,16 @@ export interface WhatIfScenario {
   fornecedorNovo: SupplierNode;
   reducaoCo2eTon: number;
   reducaoPercentualLote: number;
-  economiaFreteBRL: number; // R$ Recuperados (CMV salvo + Frete Morto evitado)
+  economiaFreteBRL: number;
   detalheTecnico: string;
-  impactoComprasDeltaTon: number; // Abatimento CO2e Alimento + Aterro
-  impactoFreteDeltaTon: number;   // Abatimento CO2e Frete Morto
+  impactoComprasDeltaTon: number;
+  impactoFreteDeltaTon: number;
 }
 
 export interface MonthlyTrendPoint {
   mes: string;
-  comprasNfeTon: number; // CO2e Alimento + Metano Aterro
-  freteCteTon: number;   // CO2e Frete Morto
+  comprasNfeTon: number;
+  freteCteTon: number;
   metaSetorialTon: number;
   aposOtimizacaoTon?: number;
 }
@@ -116,9 +377,9 @@ export interface MonthlyTrendPoint {
 export interface KpiSummaryData {
   emissoesTotaisTon: number;
   comparacaoSetorialPct: number;
-  intensidadeComprasTon: number; // CO2e Alimento + Aterro (94%)
+  intensidadeComprasTon: number;
   percentualCompras: number;
-  pegadaLogisticaTon: number;    // CO2e Frete Morto (6%)
+  pegadaLogisticaTon: number;
   percentualLogistica: number;
   totalTkm: number;
   totalNfeCount: number;
@@ -130,4 +391,11 @@ export interface KpiSummaryData {
   prejuizoTotalBRL: number;
   taxaDevolucaoMediaPct: number;
   toneladasAlimentoPerdido: number;
+  // Novos KPIs separados (contrafactual científico + auditoria de integridade)
+  emissaoIncorridaEvitavelTon?: number; // Frete morto + metano aterro
+  emissaoIncorridaRangeTon?: [number, number];
+  emissaoEmbutidaDesperdicadaTon?: number; // Produção agrícola à parte
+  emissaoEmbutidaRangeTon?: [number, number];
+  valorDevolvidoSemLastroBrl?: number; // Soma de devoluções c/ falha Crítica ou Alta
+  devolucoesSemLastroCount?: number;
 }
