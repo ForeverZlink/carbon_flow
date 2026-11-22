@@ -85,6 +85,9 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+// Garante tabelas auxiliares (secondary_receivers, system_settings) e seeds multi-estado no Postgres
+await app.EnsureAuxiliaryTablesAndSeedsAsync();
+
 // Middleware global de ProblemDetails (RFC 7807)
 app.UseExceptionHandler();
 
