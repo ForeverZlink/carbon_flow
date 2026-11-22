@@ -1,4 +1,4 @@
-﻿using CarbonEngine.Infrastructure.Entities;
+using CarbonEngine.Infrastructure.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -345,5 +345,67 @@ public class AuditStopWordConfiguration : IEntityTypeConfiguration<AuditStopWord
             Word = word,
             Active = true
         }));
+    }
+}
+public class RouteDistanceCacheConfiguration : IEntityTypeConfiguration<RouteDistanceCacheEntity>
+{
+    public void Configure(EntityTypeBuilder<RouteDistanceCacheEntity> builder)
+    {
+        builder.ToTable("route_distance_cache");
+
+        builder.HasKey(x => new
+        {
+            x.OriginCep,
+            x.OriginIbgeCode,
+            x.DestinationCep,
+            x.DestinationIbgeCode
+        });
+
+        builder.Property(x => x.OriginCep).HasColumnName("origin_cep").HasMaxLength(8).IsRequired();
+        builder.Property(x => x.OriginIbgeCode).HasColumnName("origin_ibge_code").HasMaxLength(7).IsRequired();
+        builder.Property(x => x.DestinationCep).HasColumnName("destination_cep").HasMaxLength(8).IsRequired();
+        builder.Property(x => x.DestinationIbgeCode).HasColumnName("destination_ibge_code").HasMaxLength(7).IsRequired();
+
+        builder.Property(x => x.OriginLat).HasColumnName("origin_lat").IsRequired();
+        builder.Property(x => x.OriginLon).HasColumnName("origin_lon").IsRequired();
+        builder.Property(x => x.DestinationLat).HasColumnName("destination_lat").IsRequired();
+        builder.Property(x => x.DestinationLon).HasColumnName("destination_lon").IsRequired();
+
+        builder.Property(x => x.DistanceKm).HasColumnName("distance_km").HasPrecision(10, 2).IsRequired();
+        builder.Property(x => x.Source).HasColumnName("source").HasMaxLength(20).IsRequired();
+        builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+    }
+}
+
+public class SecondaryReceiverConfiguration : IEntityTypeConfiguration<SecondaryReceiverEntity>
+{
+    public void Configure(EntityTypeBuilder<SecondaryReceiverEntity> builder)
+    {
+        builder.ToTable("secondary_receivers");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Nome).HasMaxLength(160).IsRequired();
+        builder.Property(x => x.Tipo).HasMaxLength(30).IsRequired();
+        builder.Property(x => x.RegiaoDoca).HasMaxLength(80).IsRequired();
+        builder.Property(x => x.IbgeCode).HasMaxLength(7);
+        builder.Property(x => x.Endereco).HasMaxLength(240).IsRequired();
+        builder.Property(x => x.ContatoTelefone).HasMaxLength(40);
+        builder.Property(x => x.CapacidadeRecebimentoKg).HasPrecision(12, 2);
+    }
+}
+
+public class SystemSettingConfiguration : IEntityTypeConfiguration<SystemSettingEntity>
+{
+    public void Configure(EntityTypeBuilder<SystemSettingEntity> builder)
+    {
+        builder.ToTable("system_settings");
+        builder.HasKey(x => x.Key);
+
+        builder.Property(x => x.Key).HasMaxLength(40).IsRequired();
+        builder.Property(x => x.UrbanSpeedKmh).HasPrecision(6, 2);
+        builder.Property(x => x.GwpVersion).HasMaxLength(80).IsRequired();
+        builder.Property(x => x.GwpFonte).HasMaxLength(160).IsRequired();
+        builder.Property(x => x.DiscountRecoveryPct).HasPrecision(5, 2);
+        builder.Property(x => x.CompostingCh4AbatementPct).HasPrecision(5, 2);
     }
 }

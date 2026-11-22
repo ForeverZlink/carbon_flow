@@ -1,4 +1,4 @@
-﻿using CarbonEngine.Infrastructure.Entities;
+using CarbonEngine.Infrastructure.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CarbonEngine.Infrastructure.Persistence;
@@ -14,8 +14,12 @@ public class CarbonDbContext(DbContextOptions<CarbonDbContext> options) : DbCont
 
     public DbSet<AuditEntity> AuditEntities => Set<AuditEntity>();
     public DbSet<AuditItemEntity> AuditItems => Set<AuditItemEntity>();
+    public DbSet<EmissionFactorEntity> EmissionFactors => Set<EmissionFactorEntity>();
     public DbSet<TransportEmissionFactorEntity> TransportEmissionFactors => Set<TransportEmissionFactorEntity>();
     public DbSet<AuditStopWordEntity> AuditStopWords => Set<AuditStopWordEntity>();
+    public DbSet<RouteDistanceCacheEntity> RouteDistanceCache => Set<RouteDistanceCacheEntity>();
+    public DbSet<SecondaryReceiverEntity> SecondaryReceivers => Set<SecondaryReceiverEntity>();
+    public DbSet<SystemSettingEntity> SystemSettings => Set<SystemSettingEntity>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

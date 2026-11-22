@@ -722,6 +722,193 @@ namespace CarbonEngine.Infrastructure.Migrations
                     b.ToTable("nfe_55_volumes", (string)null);
                 });
 
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.RouteDistanceCacheEntity", b =>
+                {
+                    b.Property<string>("OriginCep")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("origin_cep");
+
+                    b.Property<string>("OriginIbgeCode")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("origin_ibge_code");
+
+                    b.Property<string>("DestinationCep")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("destination_cep");
+
+                    b.Property<string>("DestinationIbgeCode")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("destination_ibge_code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<double>("DestinationLat")
+                        .HasColumnType("double precision")
+                        .HasColumnName("destination_lat");
+
+                    b.Property<double>("DestinationLon")
+                        .HasColumnType("double precision")
+                        .HasColumnName("destination_lon");
+
+                    b.Property<decimal>("DistanceKm")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("distance_km");
+
+                    b.Property<double>("OriginLat")
+                        .HasColumnType("double precision")
+                        .HasColumnName("origin_lat");
+
+                    b.Property<double>("OriginLon")
+                        .HasColumnType("double precision")
+                        .HasColumnName("origin_lon");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
+                    b.HasKey("OriginCep", "OriginIbgeCode", "DestinationCep", "DestinationIbgeCode")
+                        .HasName("pk_route_distance_cache");
+
+                    b.ToTable("route_distance_cache", (string)null);
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.SecondaryReceiverEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
+                    b.Property<decimal>("CapacidadeRecebimentoKg")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("capacidade_recebimento_kg");
+
+                    b.Property<string>("ContatoTelefone")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("contato_telefone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Endereco")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("endereco");
+
+                    b.Property<string>("IbgeCode")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("ibge_code");
+
+                    b.Property<double>("Lat")
+                        .HasColumnType("double precision")
+                        .HasColumnName("lat");
+
+                    b.Property<double>("Lng")
+                        .HasColumnType("double precision")
+                        .HasColumnName("lng");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("nome");
+
+                    b.Property<string>("RegiaoDoca")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("regiao_doca");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_secondary_receivers");
+
+                    b.ToTable("secondary_receivers", (string)null);
+                });
+
+            modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.SystemSettingEntity", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("key");
+
+                    b.Property<decimal>("CompostingCh4AbatementPct")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("composting_ch4abatement_pct");
+
+                    b.Property<decimal>("DiscountRecoveryPct")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("discount_recovery_pct");
+
+                    b.Property<string>("GwpFonte")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("gwp_fonte");
+
+                    b.Property<string>("GwpVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("gwp_version");
+
+                    b.Property<int>("ScoreAlta")
+                        .HasColumnType("integer")
+                        .HasColumnName("score_alta");
+
+                    b.Property<int>("ScoreBaixa")
+                        .HasColumnType("integer")
+                        .HasColumnName("score_baixa");
+
+                    b.Property<int>("ScoreCritica")
+                        .HasColumnType("integer")
+                        .HasColumnName("score_critica");
+
+                    b.Property<int>("ScoreMedia")
+                        .HasColumnType("integer")
+                        .HasColumnName("score_media");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<decimal>("UrbanSpeedKmh")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("urban_speed_kmh");
+
+                    b.HasKey("Key")
+                        .HasName("pk_system_settings");
+
+                    b.ToTable("system_settings", (string)null);
+                });
+
             modelBuilder.Entity("CarbonEngine.Infrastructure.Entities.TransportEmissionFactorEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -933,11 +1120,6 @@ namespace CarbonEngine.Infrastructure.Migrations
                     b.Property<int>("ModFrete")
                         .HasColumnType("integer")
                         .HasColumnName("mod_frete");
-
-                    b.Property<string>("NItem")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("n_item");
 
                     b.Property<long>("NNF")
                         .HasColumnType("bigint")
