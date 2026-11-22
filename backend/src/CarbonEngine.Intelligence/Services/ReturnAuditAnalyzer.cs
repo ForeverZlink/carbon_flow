@@ -28,6 +28,7 @@ public partial class ReturnAuditAnalyzer
 
         // Rastreia quanto já foi consumido nesta mesma nota (caso o cliente quebre 1 item em 2 linhas)
         var consumedWeightInCurrentAudit = new Dictionary<Guid, decimal>();
+        var isBranchDifferent = originalSale is not null && IsDifferentBranch(originalSale, returnNote);
 
         foreach (var retItem in returnNote.Items)
         {
@@ -41,7 +42,8 @@ public partial class ReturnAuditAnalyzer
             decimal soldQty = 0m, soldWeightKg = 0m, soldUnitPrice = 0m, soldTotalValue = 0m;
             string soldUnit = string.Empty;
             var flags = AuditDiscrepancyFlags.None;
-
+            if (isBranchDifferent)
+                flags |= AuditDiscrepancyFlags.BranchDifferent;
             if (matchedSaleItem is null)
             {
                 flags |= AuditDiscrepancyFlags.OrphanItem;
@@ -220,6 +222,26 @@ public partial class ReturnAuditAnalyzer
         return item.QCom;
     }
 
+    private static bool IsDifferentBranch(FiscalNoteInput originalSale, FiscalNoteInput returnNote)
+    {
+        var saleBranchCnpj = OnlyDigits(originalSale.EmitCnpj);
+        var returnEmitCnpj = OnlyDigits(returnNote.EmitCnpj);
+        var returnDestCnpj = OnlyDigits(returnNote.DestCnpj);
+
+
+        // O CNPJ da filial que vendeu precisa constar como emitente (tpNF=0) ou destinatário (tpNF=1) na devolução
+        var matchesExactBranch =
+            string.Equals(saleBranchCnpj, returnEmitCnpj, StringComparison.Ordinal) ||
+            string.Equals(saleBranchCnpj, returnDestCnpj, StringComparison.Ordinal);
+
+        return !matchesExactBranch;
+    }
+
+    private static string OnlyDigits(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        return new string(value.Where(char.IsDigit).ToArray());
+    }
     private static EmissionFactorInput ResolveEmissionFactor(
         string? ncm,
         IReadOnlyList<EmissionFactorInput> factors)

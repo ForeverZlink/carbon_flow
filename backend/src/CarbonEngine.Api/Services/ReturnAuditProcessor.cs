@@ -1,9 +1,11 @@
 ﻿using CarbonEngine.Core.Enums;
+using CarbonEngine.Core.Interfaces;
 using CarbonEngine.Infrastructure.Entities;
 using CarbonEngine.Infrastructure.Persistence;
 using CarbonEngine.Intelligence.Models;
 using CarbonEngine.Intelligence.Services;
 using Microsoft.EntityFrameworkCore;
+using RouteEndpoint = CarbonEngine.Core.Interfaces.RouteEndpoint;
 
 namespace CarbonEngine.Api.Services;
 
@@ -78,7 +80,17 @@ public class ReturnAuditProcessor(
 
         // Rastreia devoluções acumuladas dentro do próprio bloco (caso haja 2+ devoluções no mesmo lote)
         var runningReturnedWeights = new Dictionary<Guid, decimal>();
+        var routesToWarmup = returnNotes.Select(ret =>
+        {
+            var sale = saleNotes.FirstOrDefault(s => ret.ChavesNFeReferenciadas.Contains(s.AccessKey));
+            var cte = blockCtes.FirstOrDefault(c =>
+                c.ChavesNFe.Contains(ret.AccessKey) ||
+                (sale is not null && c.ChavesNFe.Contains(sale.AccessKey)));
 
+            return ResolveEndpoints(cte, sale, ret);
+        });
+
+        await routeDistanceService.WarmupRoutesAsync(routesToWarmup, ct);
         // 4. Analisa cada NF-e de devolução dentro do bloco
         foreach (var returnNote in returnNotes)
         {
@@ -98,7 +110,8 @@ public class ReturnAuditProcessor(
 
             var originMun = linkedCte?.CMunIni ?? originalSale?.Emit.CMun ?? returnNote.Dest?.CMun;
             var destMun = linkedCte?.CMunFim ?? originalSale?.Dest?.CMun ?? returnNote.Emit.CMun;
-            var distanceKm = routeDistanceService.CalculateDistanceKm(originMun, destMun);
+            var (originEndpoint, destEndpoint) = ResolveEndpoints(linkedCte, originalSale, returnNote);
+            var distanceKm = await routeDistanceService.CalculateDistanceKmAsync(originEndpoint, destEndpoint, ct);
 
             // Busca devoluções anteriores no banco (de outros blocos) + acumula com o que já rodou neste bloco
             var saleItemIds = originalSale?.Itens.Select(i => i.Id).ToList() ?? [];
@@ -204,7 +217,26 @@ public class ReturnAuditProcessor(
             totalNetWeight > 0 ? totalNetWeight : null,
             note.Itens.Select(i => new FiscalItemInput(
                 i.Id, i.CProd, i.NCM, i.CEAN, i.XProd, i.UCom, i.QCom, i.VProd
-            )).ToList()
+            )).ToList(),
+            EmitCnpj: note.Emit?.CnpjCpf, // ou note.Emit?.Cnpj conforme sua entidade
+            DestCnpj: note.Dest?.CnpjCpf  // ou note.Dest?.Cnpj conforme sua entidade
+        );
+    }
+    private static (RouteEndpoint Origin, RouteEndpoint Destination) ResolveEndpoints(
+        Cte57Entity? cte,
+        Nfe55Entity? sale,
+        Nfe55Entity returnNote)
+    {
+        var origIbge = cte?.CMunIni ?? sale?.Emit.CMun ?? returnNote.Dest?.CMun;
+        var destIbge = cte?.CMunFim ?? sale?.Dest?.CMun ?? returnNote.Emit.CMun;
+
+        // Só aproveita o CEP da NF-e se bater com o município do trecho
+        var saleOrigCep = sale?.Emit.CMun == origIbge ? sale?.Emit.CEP : null;
+        var saleDestCep = sale?.Dest?.CMun == destIbge ? sale?.Dest?.CEP : null;
+
+        return (
+            new RouteEndpoint(saleOrigCep ?? (returnNote.Dest?.CMun == origIbge ? returnNote.Dest?.CEP : null), origIbge),
+            new RouteEndpoint(saleDestCep ?? (returnNote.Emit.CMun == destIbge ? returnNote.Emit.CEP : null), destIbge)
         );
     }
 }

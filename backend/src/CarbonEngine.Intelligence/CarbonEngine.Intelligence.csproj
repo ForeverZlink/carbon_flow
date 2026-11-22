@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\CarbonEngine.Core\CarbonEngine.Core.csproj" />
@@ -12,7 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Folder Include="NovaPasta\" />
+    <Folder Include="Interfaces\" />
+    <EmbeddedResource Include="Data\municipios.csv" />
   </ItemGroup>
 
   <PropertyGroup>
