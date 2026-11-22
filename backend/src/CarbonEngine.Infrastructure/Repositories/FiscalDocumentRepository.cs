@@ -1,4 +1,5 @@
-﻿using CarbonEngine.Core;
+using CarbonEngine.Core;
+using CarbonEngine.Core.Security;
 using CarbonEngine.Infrastructure.Entities;
 using CarbonEngine.Infrastructure.Mappers;
 using CarbonEngine.Infrastructure.Persistence;
@@ -54,6 +55,36 @@ public sealed class FiscalDocumentRepository(
                 incoming.Status);
 
             return new IngestDocumentResult(incoming.Id, ReplacedPrevious: false, Skipped: false, NeedsCalculation: false);
+        }
+
+        // Valida formato e dígito verificador Módulo 11 SEFAZ da chave de 44 dígitos ANTES de abrir transação no PostgreSQL
+        var keyValidation = SefazAccessKeyValidator.Validate(incoming.AccessKey);
+        var maskedKey = SefazAccessKeyValidator.MaskAccessKey(incoming.AccessKey);
+        if (!keyValidation.IsValid)
+        {
+            logger.LogWarning(
+                "Chave de acesso reprovada no Módulo 11 SEFAZ antes de abrir transação. Chave: {MaskedAccessKey} | Motivo: {Motivo}",
+                maskedKey,
+                keyValidation.ErrorMessage);
+
+            var failedEntity = new FailedFiscalDocumentEntity
+            {
+                DocumentType = incoming.DocumentType,
+                DocumentModel = incoming.DocumentModel,
+                AccessKey = incoming.AccessKey,
+                IssuedAt = incoming.IssuedAt,
+                IssuerCnpj = incoming.IssuerCnpj,
+                Status = FiscalParseStatus.InvalidStructure,
+                ProcessingMessage = "Chave de acesso 44 dígitos com DV Módulo 11 inválido.",
+                ErrorMessage = keyValidation.ErrorMessage,
+                ProcessingStatus = ProcessingStatus.Failed,
+                CalculationStatus = CarbonCalculationStatus.Failed
+            };
+
+            dbContext.FailedFiscalDocuments.Add(failedEntity);
+            await dbContext.SaveChangesAsync(ct);
+
+            return new IngestDocumentResult(failedEntity.Id, ReplacedPrevious: false, Skipped: false, NeedsCalculation: false);
         }
 
         // Se não for forçado, verifica se já existe uma versão ativa no banco

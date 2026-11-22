@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CarbonEngine.Core\CarbonEngine.Core.csproj" />
+    <ProjectReference Include="..\CarbonEngine.Fiscal\CarbonEngine.Fiscal.csproj" />
   </ItemGroup>
 
   <ItemGroup>
