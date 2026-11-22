@@ -217,7 +217,7 @@ export const NoteAutocomplete: React.FC<NoteAutocompleteProps> = ({
       {open && (
         <div
           role="listbox"
-          className="absolute left-0 right-0 mt-1.5 z-50 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden"
+          className="absolute left-0 right-0 mt-1.5 z-[600] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden"
         >
           <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/60 flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
             <span>

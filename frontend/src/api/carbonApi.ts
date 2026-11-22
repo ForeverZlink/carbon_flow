@@ -2089,9 +2089,12 @@ export interface UploadZipResponse {
   mensagem: string;
 }
 
+export type UploadProgressStage = 'uploading' | 'processing';
+
 export async function uploadZipIngestao(
   file: File,
-  loteId?: string
+  loteId?: string,
+  onProgress?: (percent: number, stage: UploadProgressStage) => void
 ): Promise<UploadZipResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -2099,14 +2102,94 @@ export async function uploadZipIngestao(
     formData.append('loteId', loteId);
   }
 
-  const raw = await fetchApiJson<Record<string, unknown>>(
-    '/ingestao/upload-zip',
-    {
-      method: 'POST',
-      body: formData,
-    },
-    60000
-  );
+  const url = `${apiBaseUrl}/ingestao/upload-zip`;
+
+  const raw = await new Promise<Record<string, unknown>>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.timeout = 120000;
+
+    onProgress?.(5, 'uploading');
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        const uploadRatio = evt.loaded / evt.total;
+        const scaled = Math.min(85, Math.max(5, Math.round(uploadRatio * 85)));
+        onProgress?.(scaled, 'uploading');
+      }
+    };
+
+    xhr.upload.onload = () => {
+      onProgress?.(90, 'processing');
+    };
+
+    xhr.onload = () => {
+      lastCheckedAt = new Date().toISOString();
+      const text = xhr.responseText || '';
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        connectionState = 'online';
+        lastApiError = null;
+        onProgress?.(100, 'processing');
+        try {
+          resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {});
+        } catch {
+          resolve({});
+        }
+        return;
+      }
+
+      if (xhr.status >= 400 && xhr.status < 500) {
+        connectionState = 'online';
+        lastApiError = null;
+      } else {
+        connectionState = 'error';
+      }
+
+      let title = `Erro HTTP ${xhr.status}`;
+      let detail = xhr.statusText || 'Falha ao enviar o lote .ZIP.';
+      let validationErrors: Record<string, string[]> | undefined;
+
+      try {
+        if (text) {
+          const parsed = JSON.parse(text) as Record<string, unknown>;
+          if (typeof parsed.title === 'string') title = parsed.title;
+          if (typeof parsed.detail === 'string') detail = parsed.detail;
+          else if (typeof parsed.error === 'string') detail = parsed.error;
+          else if (typeof parsed.message === 'string') detail = parsed.message;
+          if (parsed.errors && typeof parsed.errors === 'object') {
+            validationErrors = parsed.errors as Record<string, string[]>;
+          }
+        }
+      } catch {
+        // Mantém fallback padrão
+      }
+
+      if (xhr.status >= 500) {
+        lastApiError = detail || title;
+      }
+
+      reject(new ApiError({ status: xhr.status, title, detail, validationErrors }));
+    };
+
+    xhr.onerror = () => {
+      connectionState = 'error';
+      lastCheckedAt = new Date().toISOString();
+      const message = `Não foi possível conectar à API em ${apiBaseUrl}. Verifique se o back-end .NET está rodando e com CORS habilitado.`;
+      lastApiError = message;
+      reject(new ApiError({ status: 0, title: 'API indisponível', detail: message }));
+    };
+
+    xhr.ontimeout = () => {
+      connectionState = 'error';
+      lastCheckedAt = new Date().toISOString();
+      const message = `Tempo limite excedido ao enviar o arquivo .ZIP para ${apiBaseUrl}.`;
+      lastApiError = message;
+      reject(new ApiError({ status: 0, title: 'Tempo limite excedido', detail: message }));
+    };
+
+    xhr.send(formData);
+  });
 
   carbonEventBus.emit('DATA_MUTATED', { source: 'UPLOAD_ZIP' });
 

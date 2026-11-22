@@ -23,6 +23,10 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui/primitives';
+import {
+  NoteAutocomplete,
+  AutocompleteOption,
+} from '@/components/ui/NoteAutocomplete';
 import { HEADQUARTERS_PLANT } from '@/data/mockCarbonData';
 import {
   ReceptorAlcancavel,
@@ -335,15 +339,31 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
     }
   };
 
+  const supplierAutocompleteOptions = useMemo<AutocompleteOption[]>(() => {
+    return suppliers.map((sup) => {
+      const style = getRouteColors(sup.efficiency);
+      return {
+        id: sup.id,
+        label: `${sup.cidade} • ${sup.razaoSocial}`,
+        subtitle: `${sup.insumo} (NCM ${sup.ncm}) • ${sup.codigoCliente}`,
+        badgeText: `${sup.taxaDevolucaoPct}% Dev`,
+        badgeVariant:
+          style.badgeVariant === 'sage' ? 'emerald' : style.badgeVariant,
+        metaRight: `${sup.distanciaKm} km`,
+        searchText: `${sup.razaoSocial} ${sup.cidade} ${sup.codigoCliente} ${sup.insumo} ${sup.ncm} ${sup.id}`,
+      };
+    });
+  }, [suppliers]);
+
   const tileUrl =
     mapStyle === 'light'
       ? 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
       : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
 
   return (
-    <Card className="overflow-hidden flex flex-col h-full">
+    <Card className="overflow-visible flex flex-col h-full">
       {/* Minimalist Top Bar */}
-      <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 relative z-[500]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -354,12 +374,26 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Selecione uma doca para ver a janela térmica e os receptores
-            alcançáveis.
+            Busque ou selecione uma doca para ver a janela térmica e os
+            receptores alcançáveis.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          {suppliers.length > 0 && (
+            <NoteAutocomplete
+              options={supplierAutocompleteOptions}
+              selectedId={selectedSupplierId ?? undefined}
+              onSelect={(opt) => {
+                const found = suppliers.find((s) => s.id === opt.id);
+                if (found) handleSelectNode(found);
+              }}
+              placeholder="Buscar doca, cidade, cliente, NCM ou produto..."
+              emptyMessage="Nenhuma doca encontrada."
+              ariaLabel="Buscar doca no mapa de vida útil"
+              className="w-full sm:w-72"
+            />
+          )}
           {selectedSupplier && (
             <Button variant="ghost" size="sm" onClick={handleResetView}>
               Ver Estado Inteiro
@@ -377,7 +411,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
       </div>
 
       {/* Map Canvas */}
-      <div className="relative flex-1 min-h-[500px] w-full bg-slate-100 dark:bg-slate-950">
+      <div className="relative flex-1 min-h-[500px] w-full bg-slate-100 dark:bg-slate-950 rounded-b-xl overflow-hidden">
         <MapContainer
           center={mapCenter}
           zoom={mapZoom}

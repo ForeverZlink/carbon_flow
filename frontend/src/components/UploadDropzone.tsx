@@ -8,6 +8,8 @@ import {
   RefreshCw,
   ArrowRight,
   Loader2,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
 import { TELEMETRY_SAMPLE_FILES } from '@/data/mockCarbonData';
@@ -16,9 +18,16 @@ import {
   formatApiErrorMessage,
   getApiSourceMode,
   uploadZipIngestao,
+  UploadProgressStage,
   UploadZipResponse,
 } from '@/api/carbonApi';
 import { formatInteger, formatNumber } from '@/lib/utils';
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 interface UploadDropzoneProps {
   onBatchComplete: (fileName: string) => void;
@@ -47,6 +56,14 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
   const [apiUploadResult, setApiUploadResult] =
     useState<UploadZipResponse | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadStage, setUploadStage] =
+    useState<UploadProgressStage>('uploading');
+  const [activeFileName, setActiveFileName] = useState<string>('');
+  const [pendingUpload, setPendingUpload] = useState<{
+    file: File | null;
+    fileName: string;
+    fileSizeBytes?: number;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isApiMode = getApiSourceMode() === 'API';
@@ -55,17 +72,17 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
     if (isProcessing) return;
     setUploadError(null);
     setApiUploadResult(null);
-
-    if (!file.name.toLowerCase().endsWith('.zip')) {
-      setUploadError(
-        'No modo API Real, o endpoint POST /api/v1/ingestao/upload-zip aceita arquivos .ZIP contendo XMLs fiscais (NF-e 55 / CT-e 57).'
-      );
-      return;
-    }
-
+    setActiveFileName(file.name);
+    setProgress(5);
+    setUploadStage('uploading');
     setIsProcessing(true);
+
     try {
-      const result = await uploadZipIngestao(file);
+      const result = await uploadZipIngestao(file, undefined, (pct, stage) => {
+        setProgress(pct);
+        setUploadStage(stage);
+      });
+      setProgress(100);
       setApiUploadResult(result);
       onBatchComplete(file.name);
     } catch (err) {
@@ -78,6 +95,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
   const startTelemetrySimulation = (fileName: string) => {
     if (isProcessing) return;
     setUploadError(null);
+    setActiveFileName(fileName);
     setIsProcessing(true);
     setProgress(0);
     setProcessedCount(0);
@@ -109,12 +127,40 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
     }, 65);
   };
 
-  const handleSelectedFile = (file?: File | null) => {
-    if (!file) return;
-    if (isApiMode) {
-      void handleRealZipUpload(file);
+  const queueForConfirmation = (file?: File | null, mockName?: string) => {
+    if (isProcessing) return;
+    setUploadError(null);
+    setApiUploadResult(null);
+
+    if (file) {
+      if (isApiMode && !file.name.toLowerCase().endsWith('.zip')) {
+        setUploadError(
+          'No modo API Real, o endpoint POST /api/v1/ingestao/upload-zip aceita arquivos .ZIP contendo XMLs fiscais (NF-e 55 / CT-e 57).'
+        );
+        return;
+      }
+      setPendingUpload({
+        file,
+        fileName: file.name,
+        fileSizeBytes: file.size,
+      });
+    } else if (mockName) {
+      setPendingUpload({
+        file: null,
+        fileName: mockName,
+      });
+    }
+  };
+
+  const handleConfirmUpload = () => {
+    if (!pendingUpload || isProcessing) return;
+    const target = pendingUpload;
+    setPendingUpload(null);
+
+    if (isApiMode && target.file) {
+      void handleRealZipUpload(target.file);
     } else {
-      startTelemetrySimulation(file.name);
+      startTelemetrySimulation(target.fileName);
     }
   };
 
@@ -123,9 +169,9 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      handleSelectedFile(file);
+      queueForConfirmation(file);
     } else if (!isApiMode) {
-      startTelemetrySimulation('Lote_NFe_Saida_Devolucao_FLV_Q1.zip');
+      queueForConfirmation(null, 'Lote_NFe_Saida_Devolucao_FLV_Q1.zip');
     }
   };
 
@@ -157,7 +203,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              handleSelectedFile(f);
+              queueForConfirmation(f);
               e.target.value = '';
             }}
           />
@@ -220,7 +266,8 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
                   size="md"
                   disabled={isProcessing}
                   onClick={() =>
-                    startTelemetrySimulation(
+                    queueForConfirmation(
+                      null,
                       'Lote_NFe_Saida_Devolucao_FLV_Q1.zip'
                     )
                   }
@@ -240,6 +287,72 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               </>
             )}
           </div>
+
+          {/* Confirmação obrigatória antes de enviar o lote */}
+          <AnimatePresence>
+            {pendingUpload && !isProcessing && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className="text-left rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Confirmar envio do lote de XMLs?
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 break-all">
+                        Arquivo:{' '}
+                        <strong className="font-mono text-slate-900 dark:text-slate-100">
+                          {pendingUpload.fileName}
+                        </strong>
+                        {pendingUpload.fileSizeBytes !== undefined && (
+                          <span className="font-mono text-slate-500 dark:text-slate-400">
+                            {' '}
+                            ({formatFileSize(pendingUpload.fileSizeBytes)})
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                        {isApiMode
+                          ? 'Os XMLs contidos no .ZIP serão enviados para a API, salvos no banco e auditados automaticamente.'
+                          : 'Modo Mock: os dados simulados do lote serão carregados na interface local.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingUpload(null)}
+                    aria-label="Cancelar seleção"
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPendingUpload(null)}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleConfirmUpload}
+                  >
+                    <FileArchive className="h-3.5 w-3.5" />
+                    Confirmar e Enviar
+                  </Button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {uploadError && (
             <StatePanel
@@ -262,9 +375,9 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
           )}
         </div>
 
-        {/* Progresso em modo Mock */}
+        {/* Barra de Progresso (API Real e Mock) */}
         <AnimatePresence>
-          {!isApiMode && isProcessing && (
+          {isProcessing && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
@@ -272,27 +385,73 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               className="mt-6 max-w-2xl mx-auto overflow-hidden"
             >
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-4 space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-700 dark:text-slate-200">
-                    Cruzando nota <strong>{processedCount}</strong> de{' '}
-                    <strong>{totalNotes}</strong> via &lt;refNFe&gt;...
-                  </span>
-                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                    +{formatNumber(liveKgCo2, 1)} kg CO2e
-                  </span>
-                </div>
+                {isApiMode ? (
+                  <>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-2">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                        {uploadStage === 'uploading'
+                          ? 'Enviando arquivo .ZIP para a API...'
+                          : 'Extraindo e enfileirando XMLs no servidor...'}
+                      </span>
+                      <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                        {progress}%
+                      </span>
+                    </div>
 
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                  <div
-                    className="h-full bg-emerald-600 transition-all duration-75"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
+                    <div
+                      role="progressbar"
+                      aria-valuenow={progress}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+                    >
+                      <div
+                        className="h-full bg-emerald-600 transition-all duration-200"
+                        style={{ width: `${progress}%` }}
+                      />
+                    </div>
 
-                <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-                  <span className="truncate">{currentXmlFile}</span>
-                  <span>{progress}%</span>
-                </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                      <span className="truncate">{activeFileName}</span>
+                      <span>
+                        {uploadStage === 'uploading'
+                          ? 'Transferência'
+                          : 'Processamento'}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        Cruzando nota <strong>{processedCount}</strong> de{' '}
+                        <strong>{totalNotes}</strong> via &lt;refNFe&gt;...
+                      </span>
+                      <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                        +{formatNumber(liveKgCo2, 1)} kg CO2e
+                      </span>
+                    </div>
+
+                    <div
+                      role="progressbar"
+                      aria-valuenow={progress}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+                    >
+                      <div
+                        className="h-full bg-emerald-600 transition-all duration-75"
+                        style={{ width: `${progress}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                      <span className="truncate">{currentXmlFile}</span>
+                      <span>{progress}%</span>
+                    </div>
+                  </>
+                )}
               </div>
             </motion.div>
           )}
