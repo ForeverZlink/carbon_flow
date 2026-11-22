@@ -19,6 +19,8 @@ import {
   Utensils,
   HeartHandshake,
   Sprout,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui/primitives';
 import { HEADQUARTERS_PLANT } from '@/data/mockCarbonData';
@@ -27,11 +29,17 @@ import {
   SupplierNode,
   TipoReceptor,
 } from '@/types/carbon';
-import { obterParametrosSincrono, carbonEventBus } from '@/api/carbonApi';
+import {
+  obterParametrosSincrono,
+  obterIsocronaEReceptores,
+  IsochroneMapResult,
+  carbonEventBus,
+  getApiSourceMode,
+  formatApiErrorMessage,
+} from '@/api/carbonApi';
 import { RECEPTORES_MOCK } from '@/mocks/receptoresMock';
 import { filtrarReceptoresPorIsocrona, getIsocrona } from '@/lib/isocrona';
 import { calcularVidaUtilRestante } from '@/lib/vidaUtil';
-import { formatCurrency, formatNumber } from '@/lib/utils';
 
 interface CarbonMapProps {
   suppliers: SupplierNode[];
@@ -121,19 +129,27 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
   const [selectedReceptorId, setSelectedReceptorId] = useState<string | null>(
     null
   );
-  const [, setTickParam] = useState(0);
+  const [tickParam, setTickParam] = useState(0);
+
+  // Estado da chamada real a GET /api/v1/map/isochrone
+  const [apiIsochrone, setApiIsochrone] = useState<IsochroneMapResult | null>(
+    null
+  );
+  const [loadingIsochrone, setLoadingIsochrone] = useState(false);
+  const [isoError, setIsoError] = useState<string | null>(null);
 
   useEffect(() => {
-    const onParamChange = () => setTickParam((v) => v + 1);
-    carbonEventBus.addEventListener('PARAMETROS_ATUALIZADOS', onParamChange);
-    return () =>
-      carbonEventBus.removeEventListener(
-        'PARAMETROS_ATUALIZADOS',
-        onParamChange
-      );
+    const onChange = () => setTickParam((v) => v + 1);
+    carbonEventBus.addEventListener('PARAMETROS_ATUALIZADOS', onChange);
+    carbonEventBus.addEventListener('DATA_SOURCE_CHANGED', onChange);
+    return () => {
+      carbonEventBus.removeEventListener('PARAMETROS_ATUALIZADOS', onChange);
+      carbonEventBus.removeEventListener('DATA_SOURCE_CHANGED', onChange);
+    };
   }, []);
 
   const parametros = obterParametrosSincrono();
+  const isApiMode = getApiSourceMode() === 'API';
 
   const selectedSupplier = useMemo(
     () => suppliers.find((s) => s.id === selectedSupplierId) || null,
@@ -155,9 +171,54 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
         f.ncm.replace(/\D/g, '').startsWith(prefix)
       ) ?? parametros.fatoresNcm[0]
     );
-  }, [selectedSupplier, parametros]);
+  }, [selectedSupplier, parametros, tickParam]);
 
-  const vidaUtil = useMemo(() => {
+  // Busca real em GET /api/v1/map/isochrone quando em modo API
+  useEffect(() => {
+    if (!selectedSupplier || !isApiMode) {
+      setApiIsochrone(null);
+      setIsoError(null);
+      setLoadingIsochrone(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setLoadingIsochrone(true);
+      setIsoError(null);
+      void obterIsocronaEReceptores(
+        selectedSupplier.coordinates[0],
+        selectedSupplier.coordinates[1],
+        60,
+        selectedSupplier.ncm,
+        tempBauC,
+        horasDecorridas
+      )
+        .then((res) => {
+          if (!cancelled) {
+            setApiIsochrone(res);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setApiIsochrone(null);
+            setIsoError(formatApiErrorMessage(err));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setLoadingIsochrone(false);
+          }
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selectedSupplier, isApiMode, tempBauC, horasDecorridas, tickParam]);
+
+  const localVidaUtil = useMemo(() => {
     return calcularVidaUtilRestante({
       vidaUtilBaseHoras: fatorProdutoSelecionado.vidaUtilBaseHoras,
       tempReferenciaC: fatorProdutoSelecionado.tempReferenciaC,
@@ -166,11 +227,31 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
     });
   }, [fatorProdutoSelecionado, tempBauC, horasDecorridas]);
 
-  // Calcula Polígono de Isócrona Simulada e Receptores Alcançáveis na janela restante
+  const vidaUtil =
+    isApiMode && apiIsochrone
+      ? apiIsochrone.vidaUtil
+      : {
+          ...localVidaUtil,
+          vidaUtilBaseHoras: fatorProdutoSelecionado.vidaUtilBaseHoras,
+          tempReferenciaC: fatorProdutoSelecionado.tempReferenciaC,
+        };
+
   const dadosIsocrona = useMemo(() => {
     if (!selectedSupplier) return null;
+
+    if (isApiMode) {
+      if (!apiIsochrone) return null;
+      return {
+        isocrona: apiIsochrone.isocrona,
+        alcancaveis: apiIsochrone.receptores.filter((r) => r.dentroDaJanela),
+      };
+    }
+
     const [lat, lng] = selectedSupplier.coordinates;
-    const janelaMin = Math.max(15, Math.min(90, vidaUtil.minutosRestantesTotal));
+    const janelaMin = Math.max(
+      15,
+      Math.min(90, localVidaUtil.minutosRestantesTotal)
+    );
     const vel = parametros.velocidadeMediaUrbanaKmh.valor;
     const isocrona = getIsocrona(lat, lng, janelaMin, vel);
     const todosAnalisados = filtrarReceptoresPorIsocrona(
@@ -180,16 +261,25 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
       janelaMin,
       vel
     );
-    const alcancaveis = todosAnalisados.filter((r) => r.dentroDaJanela);
     return {
       isocrona,
-      alcancaveis,
+      alcancaveis: todosAnalisados.filter((r) => r.dentroDaJanela),
     };
-  }, [selectedSupplier, vidaUtil.minutosRestantesTotal, parametros]);
+  }, [
+    selectedSupplier,
+    isApiMode,
+    apiIsochrone,
+    localVidaUtil.minutosRestantesTotal,
+    parametros,
+  ]);
 
   useEffect(() => {
     if (dadosIsocrona && dadosIsocrona.alcancaveis.length > 0) {
-      setSelectedReceptorId(dadosIsocrona.alcancaveis[0].id);
+      setSelectedReceptorId((prev) =>
+        dadosIsocrona.alcancaveis.some((r) => r.id === prev)
+          ? prev
+          : dadosIsocrona.alcancaveis[0].id
+      );
     } else {
       setSelectedReceptorId(null);
     }
@@ -251,22 +341,21 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
       : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
 
   return (
-    <Card className="overflow-hidden border-slate-200/70 shadow-none flex flex-col h-full">
+    <Card className="overflow-hidden flex flex-col h-full">
       {/* Minimalist Top Bar */}
-      <div className="px-5 py-3.5 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Mapa ao Vivo com Relógio de Vida Útil (Q10 = 2) e Isócrona
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Mapa de Vida Útil (Q10 = 2) e Isócrona
             </h3>
             <Badge variant="sage" className="font-mono text-[10px]">
-              isócrona simulada
+              {isApiMode ? 'API /map/isochrone' : 'isócrona simulada'}
             </Badge>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Clique em uma doca para visualizar a janela térmica restante e os
-            receptores alcançáveis a {parametros.velocidadeMediaUrbanaKmh.valor}{' '}
-            km/h
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Selecione uma doca para ver a janela térmica e os receptores
+            alcançáveis.
           </p>
         </div>
 
@@ -282,13 +371,13 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
             onClick={() => setMapStyle(mapStyle === 'light' ? 'dark' : 'light')}
           >
             <Layers className="h-3.5 w-3.5" />
-            {mapStyle === 'light' ? 'Modo Escuro' : 'Modo Claro'}
+            {mapStyle === 'light' ? 'Mapa Escuro' : 'Mapa Claro'}
           </Button>
         </div>
       </div>
 
       {/* Map Canvas */}
-      <div className="relative flex-1 min-h-[500px] w-full bg-slate-100">
+      <div className="relative flex-1 min-h-[500px] w-full bg-slate-100 dark:bg-slate-950">
         <MapContainer
           center={mapCenter}
           zoom={mapZoom}
@@ -312,7 +401,6 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
 
             return (
               <React.Fragment key={`route-${sup.id}`}>
-                {/* Main Route between CD SP and Supermarket Dock */}
                 <Polyline
                   positions={curvedPositions}
                   pathOptions={{
@@ -326,7 +414,6 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                   }}
                 />
 
-                {/* Outer Impact Halo */}
                 <CircleMarker
                   center={sup.coordinates}
                   radius={Math.max(12, Math.min(24, sup.taxaDevolucaoPct * 1.1))}
@@ -341,7 +428,6 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                   }}
                 />
 
-                {/* Core Store Pin */}
                 <CircleMarker
                   center={sup.coordinates}
                   radius={isSelected ? 7 : 6}
@@ -365,21 +451,21 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
             );
           })}
 
-          {/* Polígono da Isócrona Simulada + Receptores Alcançáveis quando uma doca está selecionada */}
           {selectedSupplier && dadosIsocrona && (
             <>
-              <Polygon
-                positions={dadosIsocrona.isocrona.poligono}
-                pathOptions={{
-                  color: vidaUtil.critico ? '#DC2626' : '#059669',
-                  fillColor: vidaUtil.critico ? '#EF4444' : '#10B981',
-                  fillOpacity: 0.14,
-                  weight: 2,
-                  dashArray: '5, 5',
-                }}
-              />
+              {dadosIsocrona.isocrona.poligono.length > 0 && (
+                <Polygon
+                  positions={dadosIsocrona.isocrona.poligono}
+                  pathOptions={{
+                    color: vidaUtil.critico ? '#DC2626' : '#059669',
+                    fillColor: vidaUtil.critico ? '#EF4444' : '#10B981',
+                    fillOpacity: 0.14,
+                    weight: 2,
+                    dashArray: '5, 5',
+                  }}
+                />
+              )}
 
-              {/* Rota tracejada verde até o receptor selecionado */}
               {selectedReceptor && (
                 <Polyline
                   positions={[
@@ -394,7 +480,6 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                 />
               )}
 
-              {/* Marcadores dos Receptores Alcançáveis na Janela */}
               {dadosIsocrona.alcancaveis.map((rec) => {
                 const meta = RECEPTOR_META[rec.tipo];
                 const isRecSelected = selectedReceptor?.id === rec.id;
@@ -432,7 +517,6 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
             </>
           )}
 
-          {/* Central CD Pin (CEAGESP São Paulo) */}
           <CircleMarker
             center={HEADQUARTERS_PLANT.coordinates}
             radius={8}
@@ -454,30 +538,38 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
           </CircleMarker>
         </MapContainer>
 
-        {/* Legenda Minimalista com Tipos de Receptor */}
-        <div className="absolute bottom-3 left-3 z-[400] rounded-xl border border-slate-200/80 bg-white/95 backdrop-blur-sm p-3 text-[11px] space-y-1.5 shadow-sm">
-          <div className="font-semibold text-slate-800 pb-0.5">
+        {/* Legenda */}
+        <div className="absolute bottom-3 left-3 z-[400] rounded-xl border border-slate-200/80 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm p-3 text-[11px] space-y-1.5 shadow-subtle">
+          <div className="font-semibold text-slate-800 dark:text-slate-100 pb-0.5">
             Receptores na Isócrona
           </div>
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
-            <span className="text-slate-700">Atacarejo / Revenda</span>
+            <span className="text-slate-700 dark:text-slate-300">
+              Atacarejo / Revenda
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
-            <span className="text-slate-700">Cozinha Industrial</span>
+            <span className="text-slate-700 dark:text-slate-300">
+              Cozinha Industrial
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-violet-600" />
-            <span className="text-slate-700">Banco de Alimentos</span>
+            <span className="text-slate-700 dark:text-slate-300">
+              Banco de Alimentos
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-amber-600" />
-            <span className="text-slate-700">Pátio de Compostagem</span>
+            <span className="text-slate-700 dark:text-slate-300">
+              Pátio de Compostagem
+            </span>
           </div>
         </div>
 
-        {/* Painel Flutuante: Relógio de Vida Útil (Q10 = 2) + Isócrona Simulada */}
+        {/* Painel Flutuante: Relógio de Vida Útil (Q10 = 2) + Isócrona */}
         <AnimatePresence>
           {selectedSupplier && (
             <motion.div
@@ -485,11 +577,11 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
-              className="absolute top-3 right-3 z-[450] w-[calc(100%-1.5rem)] sm:w-full sm:max-w-[365px] max-h-[calc(100%-1.5rem)] overflow-y-auto rounded-xl border border-slate-300 bg-white p-4 shadow-elevated space-y-3"
+              className="absolute top-3 right-3 z-[450] w-[calc(100%-1.5rem)] sm:w-full sm:max-w-[365px] max-h-[calc(100%-1.5rem)] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-elevated space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 mb-1">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
                     <Badge
                       variant={
                         getRouteColors(selectedSupplier.efficiency).badgeVariant
@@ -498,55 +590,68 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                       {selectedSupplier.taxaDevolucaoPct}% Dev •{' '}
                       {selectedSupplier.codigoCliente}
                     </Badge>
-                    <Badge variant="slate" className="font-mono text-[10px]">
-                      isócrona simulada
-                    </Badge>
+                    {loadingIsochrone && (
+                      <Badge variant="slate" className="font-mono text-[10px]">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        API
+                      </Badge>
+                    )}
                   </div>
-                  <h4 className="text-sm font-bold text-slate-900 leading-snug">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
                     {selectedSupplier.razaoSocial}
                   </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     {selectedSupplier.insumo} (NCM {selectedSupplier.ncm})
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={handleResetView}
-                  className="p-1 text-slate-400 hover:text-slate-700 shrink-0"
+                  aria-label="Fechar painel da doca"
+                  className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
+              {isoError && (
+                <div className="rounded-lg border border-crimson-200 dark:border-red-900/60 bg-crimson-50/70 dark:bg-red-950/30 p-2.5 text-[11px] text-crimson-700 dark:text-red-300 flex items-start gap-2">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  <span>{isoError}</span>
+                </div>
+              )}
+
               {/* RELÓGIO DE VIDA ÚTIL RESTANTE (MODELO Q10 = 2) */}
               <div
                 className={`rounded-xl border p-3 space-y-2 ${
                   vidaUtil.critico || vidaUtil.expirado
-                    ? 'border-crimson-300 bg-crimson-50/70'
-                    : 'border-slate-200 bg-slate-50'
+                    ? 'border-crimson-300 dark:border-red-900/60 bg-crimson-50/70 dark:bg-red-950/30'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1">
                     <Clock
                       className={`h-3.5 w-3.5 ${
-                        vidaUtil.critico ? 'text-crimson-600' : 'text-emerald-700'
+                        vidaUtil.critico
+                          ? 'text-crimson-600 dark:text-red-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     />
-                    Relógio de Vida Útil (Q10 = 2)
+                    Vida Útil (Q10 = 2)
                   </span>
                   <span
                     className={`font-mono text-xs font-bold ${
                       vidaUtil.critico || vidaUtil.expirado
-                        ? 'text-crimson-700'
-                        : 'text-emerald-800'
+                        ? 'text-crimson-700 dark:text-red-400'
+                        : 'text-emerald-800 dark:text-emerald-400'
                     }`}
                   >
                     {vidaUtil.formatado}
                   </span>
                 </div>
 
-                {/* Barra que esvazia e muda de cor em < 1h */}
-                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                   <div
                     className={`h-full transition-all duration-300 ${
                       vidaUtil.critico || vidaUtil.expirado
@@ -559,15 +664,14 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                   />
                 </div>
 
-                {/* Controles rápidos de Temperatura (°C) e Horas para testar Q10 ao vivo */}
                 <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
                   <div>
-                    <label className="text-slate-500 flex items-center justify-between">
+                    <label className="text-slate-500 dark:text-slate-400 flex items-center justify-between">
                       <span className="inline-flex items-center gap-0.5">
                         <Thermometer className="h-3 w-3 text-amber-600" />
                         Temp. Baú:
                       </span>
-                      <strong className="font-mono text-slate-900">
+                      <strong className="font-mono text-slate-900 dark:text-slate-100">
                         {tempBauC}°C
                       </strong>
                     </label>
@@ -578,13 +682,13 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                       step={0.5}
                       value={tempBauC}
                       onChange={(e) => setTempBauC(Number(e.target.value))}
-                      className="w-full h-1.5 bg-slate-200 rounded-lg accent-slate-900 cursor-pointer"
+                      className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg accent-emerald-600 cursor-pointer"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-500 flex items-center justify-between">
+                    <label className="text-slate-500 dark:text-slate-400 flex items-center justify-between">
                       <span>Decorrido:</span>
-                      <strong className="font-mono text-slate-900">
+                      <strong className="font-mono text-slate-900 dark:text-slate-100">
                         {horasDecorridas}h
                       </strong>
                     </label>
@@ -597,66 +701,71 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                       onChange={(e) =>
                         setHorasDecorridas(Number(e.target.value))
                       }
-                      className="w-full h-1.5 bg-slate-200 rounded-lg accent-slate-900 cursor-pointer"
+                      className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg accent-emerald-600 cursor-pointer"
                     />
                   </div>
                 </div>
 
-                <div className="text-[10px] font-mono text-slate-500 flex items-center justify-between pt-0.5 border-t border-slate-200/60">
+                <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 flex items-center justify-between pt-0.5 border-t border-slate-200/60 dark:border-slate-700">
                   <span>
-                    Base: {fatorProdutoSelecionado.vidaUtilBaseHoras}h @{' '}
-                    {fatorProdutoSelecionado.tempReferenciaC}°C
+                    Base: {vidaUtil.vidaUtilBaseHoras}h @{' '}
+                    {vidaUtil.tempReferenciaC}°C
                   </span>
                   <span>Aceleração Q10: {vidaUtil.fatorAceleracaoQ10}x</span>
                 </div>
               </div>
 
-              {/* Lista de Receptores Alcançáveis dentro da Isócrona */}
               {dadosIsocrona && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-800">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     <span className="inline-flex items-center gap-1">
-                      <Navigation className="h-3 w-3 text-emerald-700" />
+                      <Navigation className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
                       Receptores na Janela ({dadosIsocrona.alcancaveis.length})
                     </span>
-                    <span className="font-mono text-[10px] text-slate-500">
+                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                       Raio ~{dadosIsocrona.isocrona.raioMedioKm} km
                     </span>
                   </div>
 
-                  <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                    {dadosIsocrona.alcancaveis.slice(0, 8).map((rec) => {
-                      const meta = RECEPTOR_META[rec.tipo];
-                      const Icon = meta.icon;
-                      const isSel = selectedReceptor?.id === rec.id;
-                      return (
-                        <div
-                          key={rec.id}
-                          onClick={() => setSelectedReceptorId(rec.id)}
-                          className={`cursor-pointer rounded-lg border p-2 text-xs transition-colors flex items-center justify-between gap-2 ${
-                            isSel
-                              ? 'border-emerald-600 bg-emerald-50/70'
-                              : 'border-slate-200 bg-white hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Icon className="h-3.5 w-3.5 text-slate-700 shrink-0" />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-900 truncate text-[11px]">
-                                {rec.nome}
-                              </div>
-                              <div className="text-[10px] text-slate-500">
-                                {meta.label} • {rec.distanciaKm} km
+                  {dadosIsocrona.alcancaveis.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 py-2">
+                      Nenhum receptor alcançável dentro da janela térmica atual.
+                    </p>
+                  ) : (
+                    <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                      {dadosIsocrona.alcancaveis.slice(0, 8).map((rec) => {
+                        const meta = RECEPTOR_META[rec.tipo];
+                        const Icon = meta.icon;
+                        const isSel = selectedReceptor?.id === rec.id;
+                        return (
+                          <div
+                            key={rec.id}
+                            onClick={() => setSelectedReceptorId(rec.id)}
+                            className={`cursor-pointer rounded-lg border p-2 text-xs transition-colors flex items-center justify-between gap-2 ${
+                              isSel
+                                ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40'
+                                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon className="h-3.5 w-3.5 text-slate-700 dark:text-slate-300 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 dark:text-slate-100 truncate text-[11px]">
+                                  {rec.nome}
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  {meta.label} • {rec.distanciaKm} km
+                                </div>
                               </div>
                             </div>
+                            <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                              {rec.tempoEstimadoMinutos} min
+                            </span>
                           </div>
-                          <span className="font-mono text-[11px] font-bold text-emerald-700 shrink-0">
-                            {rec.tempoEstimadoMinutos} min
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 

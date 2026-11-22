@@ -14,19 +14,21 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { Card } from '@/components/ui/primitives';
+import { Card, StatePanel } from '@/components/ui/primitives';
 import { SupplierNode, MonthlyTrendPoint } from '@/types/carbon';
 import { formatNumber } from '@/lib/utils';
 
 interface AnalyticsChartsProps {
   suppliers: SupplierNode[];
   monthlyData: MonthlyTrendPoint[];
+  causesData?: { name: string; value: number }[];
   economiaProjetadaTon: number;
+  loading?: boolean;
 }
 
 const DONUT_COLORS = ['#DC2626', '#D97706', '#059669', '#64748B'];
 
-const MOTIVOS_DEVOLUCAO_IA = [
+const DEFAULT_MOTIVOS_DEVOLUCAO_IA = [
   { name: 'Atraso na Janela de Doca (> 4h)', value: 42 },
   { name: 'Oscilação de Frio no Baú (> 8°C)', value: 28 },
   { name: 'Maturação Avançada / Brix', value: 19 },
@@ -36,12 +38,17 @@ const MOTIVOS_DEVOLUCAO_IA = [
 export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   suppliers,
   monthlyData,
+  causesData,
   economiaProjetadaTon,
+  loading = false,
 }) => {
   const [chartView, setChartView] = useState<'stacked' | 'trend'>('stacked');
 
+  const resolvedCauses =
+    causesData !== undefined ? causesData : DEFAULT_MOTIVOS_DEVOLUCAO_IA;
+
   const supplierBarData = suppliers.map((s) => ({
-    nome: `${s.cidade} (${s.taxaDevolucaoPct}% Dev)`,
+    nome: `${s.cidade} (${s.taxaDevolucaoPct}%)`,
     alimentoAterro: Number(s.emissaoComprasTon.toFixed(1)),
     freteMorto: Number(s.emissaoFreteTon.toFixed(1)),
   }));
@@ -53,46 +60,67 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       ...pt,
       totalOriginal: Number(totalOriginal.toFixed(1)),
       aposOtimizacaoTon: Number(
-        Math.max(10, totalOriginal - monthlySaving).toFixed(1)
+        Math.max(0, totalOriginal - monthlySaving).toFixed(1)
       ),
     };
   });
 
+  if (loading) {
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <Card className="lg:col-span-7 p-6">
+          <StatePanel
+            variant="loading"
+            title="Carregando comparativo de emissões..."
+          />
+        </Card>
+        <Card className="lg:col-span-5 p-6">
+          <StatePanel
+            variant="loading"
+            title="Carregando causas de devolução..."
+          />
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       {/* Left 7 Cols: Alimento Perdido vs Frete Morto */}
-      <Card className="lg:col-span-7 p-6 border-slate-200/70 shadow-none flex flex-col justify-between">
+      <Card className="lg:col-span-7 p-6 flex flex-col justify-between">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               {chartView === 'stacked'
-                ? 'Carbono da Quebra por Rota: Alimento Descartado vs. Frete Morto'
-                : 'Redução Mensal com Prevenção e Escoamento em Rota (t CO2e)'}
+                ? 'Carbono por Rota: Alimento vs. Frete Morto'
+                : 'Evolução Mensal (t CO2e)'}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {chartView === 'stacked'
-                ? 'Perder o alimento (cultivo + metano em aterro) emite até 60x mais CO2e do que apenas o diesel do caminhão'
-                : 'Comparativo entre a quebra histórica e o cenário com bloqueio preventivo + escoamento em 15 km'}
+                ? 'Comparativo entre produção/aterro do alimento e diesel do retorno.'
+                : 'Quebra histórica versus cenário com prevenção e escoamento.'}
             </p>
           </div>
 
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5">
             <button
+              type="button"
               onClick={() => setChartView('stacked')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 chartView === 'stacked'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-subtle'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              Por Rota / Loja
+              Por Rota
             </button>
             <button
+              type="button"
               onClick={() => setChartView('trend')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 chartView === 'trend'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-subtle'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               Evolução Mensal
@@ -102,61 +130,79 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
 
         <div className="h-[250px] w-full">
           {chartView === 'stacked' ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={supplierBarData}
-                margin={{ top: 4, right: 10, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="#F1F5F9"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="nome"
-                  tick={{ fill: '#64748B', fontSize: 11 }}
-                  axisLine={{ stroke: '#E2E8F0' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: '#64748B', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  unit=" t"
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#E2E8F0',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                  }}
-                  formatter={(value: number, name: string) => [
-                    `${formatNumber(value, 1)} t CO2e`,
-                    name,
-                  ]}
-                />
-                <Legend
-                  wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }}
-                  iconType="circle"
-                />
-                <Bar
-                  dataKey="alimentoAterro"
-                  name="Alimento Perdido + Metano Aterro (NCM 07/08)"
-                  stackId="a"
-                  fill="#047857"
-                  barSize={34}
-                />
-                <Bar
-                  dataKey="freteMorto"
-                  name="Frete Morto Ida e Volta (CT-e)"
-                  stackId="a"
-                  fill="#D97706"
-                  radius={[4, 4, 0, 0]}
-                  barSize={34}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            supplierBarData.length === 0 ? (
+              <StatePanel
+                variant="empty"
+                title="Sem rotas auditadas"
+                description="Os dados por rota aparecem assim que houver devoluções processadas."
+                className="h-full"
+              />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={supplierBarData}
+                  margin={{ top: 4, right: 10, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="#E2E8F0"
+                    strokeOpacity={0.5}
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="nome"
+                    tick={{ fill: '#64748B', fontSize: 11 }}
+                    axisLine={{ stroke: '#CBD5E1' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: '#64748B', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    unit=" t"
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0F172A',
+                      borderColor: '#334155',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      color: '#F8FAFC',
+                    }}
+                    formatter={(value: number, name: string) => [
+                      `${formatNumber(value, 1)} t CO2e`,
+                      name,
+                    ]}
+                  />
+                  <Legend
+                    wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }}
+                    iconType="circle"
+                  />
+                  <Bar
+                    dataKey="alimentoAterro"
+                    name="Alimento + Metano Aterro"
+                    stackId="a"
+                    fill="#047857"
+                    barSize={34}
+                  />
+                  <Bar
+                    dataKey="freteMorto"
+                    name="Frete Morto (CT-e)"
+                    stackId="a"
+                    fill="#D97706"
+                    radius={[4, 4, 0, 0]}
+                    barSize={34}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            )
+          ) : dynamicTrendData.length === 0 ? (
+            <StatePanel
+              variant="empty"
+              title="Sem histórico mensal"
+              description="A série temporal será exibida quando houver auditorias registradas."
+              className="h-full"
+            />
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
@@ -171,13 +217,14 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 </defs>
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="#F1F5F9"
+                  stroke="#E2E8F0"
+                  strokeOpacity={0.5}
                   vertical={false}
                 />
                 <XAxis
                   dataKey="mes"
                   tick={{ fill: '#64748B', fontSize: 11 }}
-                  axisLine={{ stroke: '#E2E8F0' }}
+                  axisLine={{ stroke: '#CBD5E1' }}
                   tickLine={false}
                 />
                 <YAxis
@@ -188,10 +235,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#E2E8F0',
+                    backgroundColor: '#0F172A',
+                    borderColor: '#334155',
                     borderRadius: '8px',
                     fontSize: '12px',
+                    color: '#F8FAFC',
                   }}
                   formatter={(value: number, name: string) => [
                     `${formatNumber(value, 1)} t CO2e`,
@@ -205,7 +253,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 <Area
                   type="monotone"
                   dataKey="totalOriginal"
-                  name="Quebra Histórica (Sem Ação)"
+                  name="Quebra Histórica"
                   stroke="#94A3B8"
                   strokeWidth={1.8}
                   strokeDasharray="4 4"
@@ -214,7 +262,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 <Area
                   type="monotone"
                   dataKey="aposOtimizacaoTon"
-                  name="Impacto após Prevenção / Escoamento 15km"
+                  name="Após Prevenção / Escoamento"
                   stroke="#059669"
                   strokeWidth={2.2}
                   fillOpacity={1}
@@ -227,71 +275,86 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       </Card>
 
       {/* Right 5 Cols: Motivos de Devolução extraídos via IA da tag <infCpl> */}
-      <Card className="lg:col-span-5 p-6 border-slate-200/70 shadow-none flex flex-col justify-between">
+      <Card className="lg:col-span-5 p-6 flex flex-col justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            Causas de Devolução Lidas pela IA (&lt;infCpl&gt;)
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Causas de Devolução (&lt;infCpl&gt;)
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Por que os supermercados estão recusando a carga na doca
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Classificação dos motivos de recusa na doca.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-4 my-auto py-2">
-          <div className="sm:col-span-5 h-[190px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={MOTIVOS_DEVOLUCAO_IA}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={48}
-                  outerRadius={72}
-                  paddingAngle={2}
-                  dataKey="value"
-                >
-                  {MOTIVOS_DEVOLUCAO_IA.map((entry, index) => (
-                    <Cell
-                      key={`cell-${entry.name}`}
-                      fill={DONUT_COLORS[index % DONUT_COLORS.length]}
-                    />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#E2E8F0',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                  }}
-                  formatter={(value: number) => [`${value}% das devoluções`, 'Incidência']}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="sm:col-span-7 space-y-2.5">
-            {MOTIVOS_DEVOLUCAO_IA.map((item, idx) => (
-              <div
-                key={item.name}
-                className="flex items-center justify-between text-xs"
-              >
-                <div className="flex items-center gap-2 truncate">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length],
+        {resolvedCauses.length === 0 ? (
+          <StatePanel
+            variant="empty"
+            title="Sem causas classificadas"
+            description="Quando houver devoluções auditadas, a distribuição dos motivos aparecerá aqui."
+            className="my-auto"
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-4 my-auto py-2">
+            <div className="sm:col-span-5 h-[190px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={resolvedCauses}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={48}
+                    outerRadius={72}
+                    paddingAngle={2}
+                    dataKey="value"
+                  >
+                    {resolvedCauses.map((entry, index) => (
+                      <Cell
+                        key={`cell-${entry.name}`}
+                        fill={DONUT_COLORS[index % DONUT_COLORS.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0F172A',
+                      borderColor: '#334155',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      color: '#F8FAFC',
                     }}
+                    formatter={(value: number) => [
+                      `${value}% das devoluções`,
+                      'Incidência',
+                    ]}
                   />
-                  <span className="text-slate-600 truncate">{item.name}</span>
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="sm:col-span-7 space-y-2.5">
+              {resolvedCauses.map((item, idx) => (
+                <div
+                  key={item.name}
+                  className="flex items-center justify-between text-xs"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length],
+                      }}
+                    />
+                    <span className="text-slate-600 dark:text-slate-300 truncate">
+                      {item.name}
+                    </span>
+                  </div>
+                  <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 shrink-0 ml-2">
+                    {item.value}%
+                  </div>
                 </div>
-                <div className="font-mono font-semibold text-slate-900 shrink-0 ml-2">
-                  {item.value}%
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </Card>
     </div>
   );

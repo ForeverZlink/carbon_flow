@@ -7,10 +7,17 @@ import {
   CheckCircle2,
   RefreshCw,
   ArrowRight,
+  Loader2,
 } from 'lucide-react';
-import { Badge, Button, Card } from '@/components/ui/primitives';
+import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
 import { TELEMETRY_SAMPLE_FILES } from '@/data/mockCarbonData';
 import { FiscalAuditRecord } from '@/types/carbon';
+import {
+  formatApiErrorMessage,
+  getApiSourceMode,
+  uploadZipIngestao,
+  UploadZipResponse,
+} from '@/api/carbonApi';
 import { formatInteger, formatNumber } from '@/lib/utils';
 
 interface UploadDropzoneProps {
@@ -33,13 +40,44 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
   const [progress, setProgress] = useState(0);
   const [processedCount, setProcessedCount] = useState(0);
   const [totalNotes] = useState(500);
-  const [currentXmlFile, setCurrentXmlFile] = useState(TELEMETRY_SAMPLE_FILES[0]);
+  const [currentXmlFile, setCurrentXmlFile] = useState(
+    TELEMETRY_SAMPLE_FILES[0]
+  );
   const [liveKgCo2, setLiveKgCo2] = useState(0);
+  const [apiUploadResult, setApiUploadResult] =
+    useState<UploadZipResponse | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isApiMode = getApiSourceMode() === 'API';
+
+  const handleRealZipUpload = async (file: File) => {
+    if (isProcessing) return;
+    setUploadError(null);
+    setApiUploadResult(null);
+
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setUploadError(
+        'No modo API Real, o endpoint POST /api/v1/ingestao/upload-zip aceita arquivos .ZIP contendo XMLs fiscais (NF-e 55 / CT-e 57).'
+      );
+      return;
+    }
+
+    setIsProcessing(true);
+    try {
+      const result = await uploadZipIngestao(file);
+      setApiUploadResult(result);
+      onBatchComplete(file.name);
+    } catch (err) {
+      setUploadError(formatApiErrorMessage(err));
+    } finally {
+      setIsProcessing(false);
+    }
+  };
 
   const startTelemetrySimulation = (fileName: string) => {
     if (isProcessing) return;
+    setUploadError(null);
     setIsProcessing(true);
     setProgress(0);
     setProcessedCount(0);
@@ -66,47 +104,61 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
         setTimeout(() => {
           setIsProcessing(false);
           onBatchComplete(fileName);
-        }, 400);
+        }, 350);
       }
-    }, 70);
+    }, 65);
+  };
+
+  const handleSelectedFile = (file?: File | null) => {
+    if (!file) return;
+    if (isApiMode) {
+      void handleRealZipUpload(file);
+    } else {
+      startTelemetrySimulation(file.name);
+    }
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    const files = e.dataTransfer.files;
-    const name =
-      files && files.length > 0
-        ? files[0].name
-        : 'Lote_NFe_Saida_Devolucao_FLV_Q1.zip';
-    startTelemetrySimulation(name);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      handleSelectedFile(file);
+    } else if (!isApiMode) {
+      startTelemetrySimulation('Lote_NFe_Saida_Devolucao_FLV_Q1.zip');
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Main Upload Card */}
-      <Card className="p-8 border-slate-200/70 shadow-none bg-white">
+      <Card className="p-8">
         <div className="max-w-2xl mx-auto text-center space-y-4">
-          <Badge variant="sage" className="py-1 px-3">
-            <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
-            {sanitizedCount} notas de devolução (finNFe=4) cruzadas e lidas via IA
-          </Badge>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Badge variant="sage" className="py-1 px-3">
+              <Sparkles className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+              {sanitizedCount} nota(s) lidas via IA (&lt;infCpl&gt;)
+            </Badge>
+            <Badge variant="slate" className="font-mono text-[10px]">
+              {isApiMode ? 'POST /api/v1/ingestao/upload-zip' : 'Simulação Mock'}
+            </Badge>
+          </div>
 
-          <h2 className="text-lg font-semibold text-slate-900">
-            Importe os XMLs de Venda (finNFe=1), Devolução (finNFe=4) e Frete (CT-e)
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Importar XMLs de Venda, Devolução e Frete
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-            O sistema cruza automaticamente a nota de venda original com a nota de devolução emitida pelo supermercado (via chave <code className="font-mono text-slate-700">&lt;refNFe&gt;</code>), lê o motivo da recusa escrito no rodapé da nota (<code className="font-mono text-slate-700">&lt;infCpl&gt;</code>) e calcula o peso dos perecíveis perdidos.
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+            Cruza automaticamente NF-e de Saída (<code className="font-mono">finNFe=1</code>) com Devolução (<code className="font-mono">finNFe=4</code> via <code className="font-mono">&lt;refNFe&gt;</code>) e CT-e 57.
           </p>
 
           <input
             ref={fileInputRef}
             type="file"
-            accept=".xml,.zip"
+            accept={isApiMode ? '.zip' : '.xml,.zip'}
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) startTelemetrySimulation(f.name);
+              handleSelectedFile(f);
+              e.target.value = '';
             }}
           />
 
@@ -121,65 +173,116 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
             }}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`mt-4 cursor-pointer rounded-xl border border-dashed p-8 transition-colors ${isDragging
-                ? 'border-emerald-600 bg-emerald-50/40'
-                : 'border-slate-300 bg-slate-50/60 hover:border-emerald-600/70 hover:bg-slate-50'
-              }`}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className={`mt-4 cursor-pointer rounded-xl border border-dashed p-8 transition-colors ${
+              isDragging
+                ? 'border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/30'
+                : 'border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:border-emerald-600/70'
+            }`}
           >
-            <UploadCloud className="h-8 w-8 text-emerald-700 mx-auto mb-2.5" />
-            <p className="text-sm font-medium text-slate-800">
-              Clique para selecionar ou solte os arquivos XML / ZIP aqui
+            <UploadCloud className="h-8 w-8 text-emerald-700 dark:text-emerald-400 mx-auto mb-2.5" />
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+              {isApiMode
+                ? 'Clique ou solte um arquivo .ZIP com XMLs fiscais'
+                : 'Clique ou solte arquivos XML / ZIP aqui'}
             </p>
             <p className="text-xs text-slate-400 mt-1">
-              Reconhece automaticamente NCMs Cap. 07 (Hortaliças), Cap. 08 (Frutas) e CFOPs 1202 / 5202
+              NF-e Mod. 55 (Cap. 07/08, CFOP 1202/5202) e CT-e Mod. 57
             </p>
           </div>
 
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-            <Button
-              variant="primary"
-              size="md"
-              disabled={isProcessing}
-              onClick={() =>
-                startTelemetrySimulation('Lote_NFe_Saida_Devolucao_FLV_Q1.zip')
-              }
-            >
-              <FileArchive className="h-4 w-4" />
-              {isProcessing
-                ? 'Cruzando Notas de Venda ↔ Devolução...'
-                : 'Testar Lote de Devoluções FLV (.ZIP)'}
-            </Button>
-
-            {hasUploadedExtraBatch && !isProcessing && (
-              <Button variant="outline" size="md" onClick={onResetBatch}>
-                <RefreshCw className="h-3.5 w-3.5" />
-                Voltar ao Lote Inicial
+            {isApiMode ? (
+              <Button
+                variant="primary"
+                size="md"
+                disabled={isProcessing}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {isProcessing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileArchive className="h-4 w-4" />
+                )}
+                {isProcessing ? 'Enviando .ZIP para API...' : 'Selecionar .ZIP para API'}
               </Button>
+            ) : (
+              <>
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={isProcessing}
+                  onClick={() =>
+                    startTelemetrySimulation(
+                      'Lote_NFe_Saida_Devolucao_FLV_Q1.zip'
+                    )
+                  }
+                >
+                  <FileArchive className="h-4 w-4" />
+                  {isProcessing
+                    ? 'Cruzando Notas...'
+                    : 'Testar Lote de Devoluções FLV (.ZIP)'}
+                </Button>
+
+                {hasUploadedExtraBatch && !isProcessing && (
+                  <Button variant="outline" size="md" onClick={onResetBatch}>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Voltar ao Lote Inicial
+                  </Button>
+                )}
+              </>
             )}
           </div>
+
+          {uploadError && (
+            <StatePanel
+              variant="error"
+              compact
+              title="Falha no envio do lote"
+              description={uploadError}
+              className="text-left"
+            />
+          )}
+
+          {apiUploadResult && (
+            <StatePanel
+              variant="success"
+              compact
+              title={`Lote enfileirado: ${apiUploadResult.totalEnfileirados} XML(s) (${apiUploadResult.ignorados} ignorado(s))`}
+              description={`Lote ID: ${apiUploadResult.loteId} • ${apiUploadResult.mensagem}`}
+              className="text-left"
+            />
+          )}
         </div>
 
-        {/* Clean Progress Bar */}
+        {/* Progresso em modo Mock */}
         <AnimatePresence>
-          {isProcessing && (
+          {!isApiMode && isProcessing && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               className="mt-6 max-w-2xl mx-auto overflow-hidden"
             >
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-700">
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
                     Cruzando nota <strong>{processedCount}</strong> de{' '}
                     <strong>{totalNotes}</strong> via &lt;refNFe&gt;...
                   </span>
-                  <span className="font-mono font-semibold text-emerald-700">
-                    +{formatNumber(liveKgCo2, 1)} kg CO2e apurados
+                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                    +{formatNumber(liveKgCo2, 1)} kg CO2e
                   </span>
                 </div>
 
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                   <div
                     className="h-full bg-emerald-600 transition-all duration-75"
                     style={{ width: `${progress}%` }}
@@ -196,19 +299,19 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
         </AnimatePresence>
       </Card>
 
-      {/* Intuitive Explanation of AI Extraction from <infCpl> */}
+      {/* Extrações IA de <infCpl> */}
       {sanitizedRecords.length > 0 && (
-        <Card className="p-6 border-slate-200/70 shadow-none bg-white">
+        <Card className="p-6">
           <div className="mb-4">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Leitura Inteligente do Motivo de Quebra e Peso (&lt;infCpl&gt;)
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Leitura Inteligente (&lt;infCpl&gt;)
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Quando o supermercado emite uma NF-e de devolução (<code className="font-mono">finNFe=4</code>), o motivo real da recusa fica escondido no texto livre das observações. Veja como a IA extraiu os dados:
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Motivos e pesos extraídos das observações das NF-es de devolução.
             </p>
           </div>
 
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {sanitizedRecords.map((rec) => (
               <div
                 key={rec.id}
@@ -216,25 +319,25 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               >
                 <div className="space-y-1 max-w-2xl">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
                       {rec.insumoDescricao}
                     </span>
                     <span className="font-mono text-[11px] text-slate-400">
-                      (Código Cliente: {rec.codigoCliente} • Ref NF {rec.numeroNfeVendaOriginal})
+                      ({rec.codigoCliente} • Ref NF {rec.numeroNfeVendaOriginal})
                     </span>
                   </div>
-                  <p className="font-mono text-[11px] text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200/60 break-words">
-                    Texto na Nota: "{rec.textoInfCplOriginal}"
+                  <p className="font-mono text-[11px] text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1.5 rounded border border-slate-200/60 dark:border-slate-700 break-words">
+                    &quot;{rec.textoInfCplOriginal}&quot;
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2.5 font-mono shrink-0 bg-emerald-50/60 px-3.5 py-2 rounded-lg border border-emerald-200/70">
+                <div className="flex items-center gap-2.5 font-mono shrink-0 bg-emerald-50/60 dark:bg-emerald-950/40 px-3.5 py-2 rounded-lg border border-emerald-200/70 dark:border-emerald-800/70">
                   <div className="text-right">
-                    <span className="block text-[11px] font-sans font-semibold text-emerald-900">
+                    <span className="block text-[11px] font-sans font-semibold text-emerald-900 dark:text-emerald-200">
                       {rec.motivoQuebraExtraidoIa}
                     </span>
-                    <span className="text-emerald-700 font-bold">
-                      {formatInteger(rec.pesoKg)} kg devolvidos ({rec.taxaDevNotaPct}% Dev)
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                      {formatInteger(rec.pesoKg)} kg ({rec.taxaDevNotaPct}%)
                     </span>
                   </div>
                   <ArrowRight className="h-3.5 w-3.5 text-emerald-600" />

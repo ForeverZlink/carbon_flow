@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   FileSpreadsheet,
   FileText,
@@ -6,16 +6,21 @@ import {
   PlusCircle,
   Sparkles,
   ArrowRight,
+  Download,
+  Sun,
+  Moon,
+  RefreshCw,
+  AlertCircle,
+  ChevronDown,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Badge, Button, Card } from '@/components/ui/primitives';
+import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
 import { SidebarNav, NavigationTab } from '@/components/SidebarNav';
 import { UploadDropzone } from '@/components/UploadDropzone';
 import { KpiSummary } from '@/components/KpiSummary';
 import { CarbonMap } from '@/components/CarbonMap';
 import { SupplierSimulator } from '@/components/SupplierSimulator';
 import { AnalyticsCharts } from '@/components/AnalyticsCharts';
-import { AuditTable } from '@/components/AuditTable';
 import { ReportsView } from '@/components/ReportsView';
 import { CriticalIncidentsQueue } from '@/components/CriticalIncidentsQueue';
 import { TriageModal } from '@/components/TriageModal';
@@ -23,14 +28,28 @@ import { ManualIncidentModal } from '@/components/ManualIncidentModal';
 import { FiscalLineageView } from '@/components/FiscalLineageView';
 import { DemoControlBar } from '@/components/DemoControlBar';
 import { ParametersView } from '@/components/ParametersView';
+import { DataSourceSwitcher } from '@/components/DataSourceSwitcher';
 import {
   obterParametrosSincrono,
   obterDashboardKpis,
+  listarLineageBlocks,
+  listarMatrizDevolucoes,
   getApiStatus,
   setApiSourceMode,
   ApiSourceMode,
+  ApiStatusSnapshot,
+  DashboardKpisApiResponse,
   carbonEventBus,
+  formatApiErrorMessage,
 } from '@/api/carbonApi';
+import {
+  buildAuditRecordsFromApi,
+  buildCausesBreakdownFromBlocks,
+  buildIncidentsFromLineageBlocks,
+  buildKpisFromApi,
+  buildMonthlyTrendFromBlocks,
+  buildSuppliersFromLineageBlocks,
+} from '@/lib/apiAdapters';
 import {
   HEADQUARTERS_PLANT,
   INITIAL_SUPPLIERS,
@@ -45,51 +64,50 @@ import {
   exportOfficialReportPDF,
 } from '@/lib/exportReports';
 import {
+  Devolucao,
   KpiSummaryData,
   RefusedLoadIncident,
   SupplierNode,
   TriageResolution,
 } from '@/types/carbon';
+import { FiscalLineageBlock } from '@/types/efEntities';
 import { formatCurrency } from '@/lib/utils';
 
-const TAB_META: Record<
-  NavigationTab,
-  { title: string; subtitle: string }
-> = {
+const TAB_META: Record<NavigationTab, { title: string; subtitle: string }> = {
   overview: {
-    title: 'Visão Geral — Custo Climático e Financeiro da Quebra (FLV)',
+    title: 'Visão Geral',
     subtitle:
-      'Soma do carbono do alimento desperdiçado (produção + metano em aterro), frete morto (ida e volta) e prejuízo financeiro nas docas.',
+      'Custo climático e financeiro da quebra de perecíveis (alimento, metano e frete morto).',
   },
   audit: {
-    title: 'Auditoria & Cadeia Fiscal de Devoluções (NFref)',
+    title: 'Auditoria & Cadeia Fiscal',
     subtitle:
-      'Quadro interativo de documentos vinculados (NFe 55 Saída ← NFe 55 Devoluções + CTe 57 → Auditoria) e matriz completa de integridade fiscal.',
+      'Quadro interativo de documentos vinculados (NF-e 55 + CT-e 57) e matriz de integridade R01–R12.',
   },
   ingestion: {
-    title: 'Importar XMLs (Cruzamento Venda ↔ Devolução)',
+    title: 'Importar XMLs',
     subtitle:
-      'Une automaticamente a NF-e de Saída (finNFe=1) com a NF-e de Devolução (finNFe=4 via <refNFe>) e usa IA para ler o motivo da quebra em <infCpl>.',
+      'Envie lotes de NF-e de Saída, Devolução e CT-e para cruzamento via <refNFe>.',
   },
   map: {
-    title: 'Mapa de Devoluções (% Dev) e Raio de Escoamento (15 km)',
+    title: 'Mapa & Vida Útil',
     subtitle:
-      'Visualize os clientes com maior índice de recusa na doca e os compradores secundários num raio de 15 km para evitar o retorno ao CD.',
+      'Rotas críticas, relógio de vida útil (Q10 = 2) e receptores alcançáveis na isócrona.',
   },
   simulator: {
-    title: 'Motor em Dois Tempos: Prevenção + Escoamento em Rota',
+    title: 'Prevenção & Rota',
     subtitle:
-      'Tempo 1: bloqueie padrões crônicos antes da saída do caminhão. Tempo 2: redirecione cargas recusadas na doca para destinos a até 15 km.',
+      'Simule travas preventivas (Tempo 1) e escoamento rápido na doca (Tempo 2).',
   },
   reports: {
-    title: 'Laudos com Trilha de Auditoria (<EvidenceNumber>) & Documentos Pré-Preenchidos',
+    title: 'Laudos & Evidências',
     subtitle:
-      'Gere o Laudo Oficial em PDF com QR Code + Hash SHA-256 (crypto.subtle), Termo de Doação, MTR/CDF de Compostagem e Planilha XLSX.',
+      'Laudo oficial em PDF com SHA-256 + QR Code, planilha XLSX e minutas pré-preenchidas.',
   },
   parameters: {
-    title: 'Parâmetros Científicos, Fatores de Emissão NCM e Pesos de Score',
+    title: 'Parâmetros & Fatores',
     subtitle:
-      'Edite fatores de produção, diesel refrigerado, metano, GWP, vida útil base (Q10=2) e pesos das regras R01–R12 com recálculo instantâneo.',
+      'Fatores de emissão por NCM, transporte, StopWords e parâmetros científicos.',
   },
 };
 
@@ -100,55 +118,204 @@ const AI_SHORT_LABEL: Record<RefusedLoadIncident['aiClassification'], string> = 
   COMMERCIAL_ERROR: 'Divergência pedido',
 };
 
+const EMPTY_KPI_SUMMARY: KpiSummaryData = {
+  emissoesTotaisTon: 0,
+  comparacaoSetorialPct: 0,
+  intensidadeComprasTon: 0,
+  percentualCompras: 0,
+  pegadaLogisticaTon: 0,
+  percentualLogistica: 0,
+  totalTkm: 0,
+  totalNfeCount: 0,
+  totalCteCount: 0,
+  coberturaAuditavelPct: 0,
+  itensSanitizadosIaCount: 0,
+  economiaProjetadaTon: 0,
+  economiaFreteBRL: 0,
+  prejuizoTotalBRL: 0,
+  taxaDevolucaoMediaPct: 0,
+  toneladasAlimentoPerdido: 0,
+  emissaoIncorridaEvitavelTon: 0,
+  emissaoIncorridaRangeTon: [0, 0],
+  emissaoEmbutidaDesperdicadaTon: 0,
+  emissaoEmbutidaRangeTon: [0, 0],
+  valorDevolvidoSemLastroBrl: 0,
+  devolucoesSemLastroCount: 0,
+};
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('overview');
   const [hasUploadedExtraBatch, setHasUploadedExtraBatch] = useState(false);
   const [activeScenarioIds, setActiveScenarioIds] = useState<string[]>([]);
-  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
-  const [supplierTableFilterId, setSupplierTableFilterId] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(
+    null
+  );
+  const [supplierTableFilterId, setSupplierTableFilterId] = useState<
+    string | null
+  >(null);
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  // Incremental Pivot State: Refused Load Incidents & Modals
-  const [incidents, setIncidents] = useState<RefusedLoadIncident[]>(
+  // Dark mode state (persisted)
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('carbonEngine.theme') === 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    window.localStorage.setItem(
+      'carbonEngine.theme',
+      darkMode ? 'dark' : 'light'
+    );
+  }, [darkMode]);
+
+  // Export dropdown menu state (secondary actions grouped in <= 2 clicks)
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(e.target as Node)
+      ) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [exportMenuOpen]);
+
+  // Mock incidents state
+  const [mockIncidents, setMockIncidents] = useState<RefusedLoadIncident[]>(
     INITIAL_REFUSED_LOAD_INCIDENTS
   );
+
+  // Real API state (strictly separated from mock data)
+  const [apiStatus, setApiStatus] = useState<ApiStatusSnapshot>(() =>
+    getApiStatus()
+  );
+  const [apiLoading, setApiLoading] = useState<boolean>(
+    () => getApiStatus().mode === 'API'
+  );
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [apiKpis, setApiKpis] = useState<DashboardKpisApiResponse | null>(null);
+  const [apiBlocks, setApiBlocks] = useState<FiscalLineageBlock[]>([]);
+  const [apiReturns, setApiReturns] = useState<Devolucao[]>([]);
+  const [apiLiveIncidents, setApiLiveIncidents] = useState<
+    RefusedLoadIncident[]
+  >([]);
+
   const [triageModalIncident, setTriageModalIncident] =
     useState<RefusedLoadIncident | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [paramRevision, setParamRevision] = useState(0);
-  const [backendKpis, setBackendKpis] =
-    useState<Partial<KpiSummaryData> | null>(null);
-  const [apiMode, setApiMode] = useState<ApiSourceMode>('AUTO_DOTNET');
-  const [dotNetConnected, setDotNetConnected] = useState(false);
 
-  React.useEffect(() => {
-    carbonEventBus.connectSseStream();
-    void obterDashboardKpis().then((res) => {
-      setBackendKpis(res);
-      setDotNetConnected(getApiStatus().connectedToDotNet);
-    });
-  }, [paramRevision, hasUploadedExtraBatch]);
+  const isApiMode = apiStatus.mode === 'API';
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 4000);
-  };
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' = 'success') => {
+      setToast({ type, message });
+      setTimeout(() => {
+        setToast((prev) => (prev?.message === message ? null : prev));
+      }, 4200);
+    },
+    []
+  );
+
+  const loadApiDashboardData = useCallback(async () => {
+    if (getApiStatus().mode !== 'API') {
+      setApiLoading(false);
+      setApiError(null);
+      setApiStatus(getApiStatus());
+      return;
+    }
+
+    setApiLoading(true);
+    setApiError(null);
+    try {
+      const [kpisRes, blocksRes, returnsRes] = await Promise.all([
+        obterDashboardKpis(),
+        listarLineageBlocks(),
+        listarMatrizDevolucoes({ page: 1, pageSize: 100 }),
+      ]);
+      setApiKpis(kpisRes);
+      setApiBlocks(blocksRes);
+      setApiReturns(returnsRes.items);
+      setApiStatus(getApiStatus());
+    } catch (err) {
+      setApiError(formatApiErrorMessage(err));
+      setApiKpis(null);
+      setApiBlocks([]);
+      setApiReturns([]);
+      setApiStatus(getApiStatus());
+    } finally {
+      setApiLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isApiMode) {
+      carbonEventBus.connectSseStream();
+    } else {
+      carbonEventBus.disconnectSseStream();
+    }
+    void loadApiDashboardData();
+  }, [isApiMode, paramRevision, loadApiDashboardData]);
+
+  useEffect(() => {
+    const onSourceChanged = () => {
+      setApiStatus(getApiStatus());
+      setSelectedSupplierId(null);
+      setParamRevision((r) => r + 1);
+    };
+    const onDataMutated = () => {
+      if (getApiStatus().mode === 'API') {
+        void loadApiDashboardData();
+      }
+    };
+    carbonEventBus.addEventListener('DATA_SOURCE_CHANGED', onSourceChanged);
+    carbonEventBus.addEventListener('DATA_MUTATED', onDataMutated);
+    return () => {
+      carbonEventBus.removeEventListener(
+        'DATA_SOURCE_CHANGED',
+        onSourceChanged
+      );
+      carbonEventBus.removeEventListener('DATA_MUTATED', onDataMutated);
+    };
+  }, [loadApiDashboardData]);
+
+  // ============================================================================
+  // DERIVADOS: MODO API REAL vs MODO MOCK LOCAL
+  // ============================================================================
 
   const activeScenarios = useMemo(
     () => WHAT_IF_SCENARIOS.filter((s) => activeScenarioIds.includes(s.id)),
     [activeScenarioIds]
   );
 
+  const incidents: RefusedLoadIncident[] = useMemo(() => {
+    if (!isApiMode) return mockIncidents;
+    const fromBlocks = buildIncidentsFromLineageBlocks(apiBlocks);
+    const seen = new Set(fromBlocks.map((i) => i.id));
+    const extras = apiLiveIncidents.filter((i) => !seen.has(i.id));
+    return [...extras, ...fromBlocks];
+  }, [isApiMode, mockIncidents, apiBlocks, apiLiveIncidents]);
+
   const currentSuppliers: SupplierNode[] = useMemo(() => {
+    if (isApiMode) {
+      return buildSuppliersFromLineageBlocks(apiBlocks);
+    }
+
     return INITIAL_SUPPLIERS.map((sup) => {
       const replacementScenario = activeScenarios.find(
         (sc) => sc.fornecedorAtualId === sup.id
       );
-      if (replacementScenario) {
-        return replacementScenario.fornecedorNovo;
-      }
+      if (replacementScenario) return replacementScenario.fornecedorNovo;
       if (hasUploadedExtraBatch && sup.id === 'cli-campinas-01') {
         return {
           ...sup,
@@ -160,9 +327,13 @@ export function App() {
       }
       return sup;
     });
-  }, [activeScenarios, hasUploadedExtraBatch]);
+  }, [isApiMode, apiBlocks, activeScenarios, hasUploadedExtraBatch]);
 
   const currentAuditRecords = useMemo(() => {
+    if (isApiMode) {
+      return buildAuditRecordsFromApi(apiReturns, apiBlocks);
+    }
+
     const base = hasUploadedExtraBatch
       ? [...UPLOADED_BATCH_RECORDS, ...INITIAL_AUDIT_RECORDS]
       : INITIAL_AUDIT_RECORDS;
@@ -188,15 +359,30 @@ export function App() {
         valorNotaBRL: rec.valorNotaBRL * reductionFactor,
       };
     });
-  }, [hasUploadedExtraBatch, activeScenarios]);
+  }, [isApiMode, apiReturns, apiBlocks, hasUploadedExtraBatch, activeScenarios]);
 
   const sanitizedRecordsOnly = useMemo(
     () => currentAuditRecords.filter((r) => r.statusPeso === 'IA (<infCpl>)'),
     [currentAuditRecords]
   );
 
-  // Dynamic Triple-Impact KPI calculation (includes Manual Incidents + Triage Resolutions + Scenarios + Editable Parameters)
+  const monthlyTrendData = useMemo(
+    () =>
+      isApiMode ? buildMonthlyTrendFromBlocks(apiBlocks) : MONTHLY_TREND_DATA,
+    [isApiMode, apiBlocks]
+  );
+
+  const causesBreakdown = useMemo(
+    () => (isApiMode ? buildCausesBreakdownFromBlocks(apiBlocks) : undefined),
+    [isApiMode, apiBlocks]
+  );
+
   const kpiSummary: KpiSummaryData = useMemo(() => {
+    if (isApiMode) {
+      if (!apiKpis) return EMPTY_KPI_SUMMARY;
+      return buildKpisFromApi(apiKpis, apiBlocks);
+    }
+
     const sysParams = obterParametrosSincrono();
     const fatorMethaneRatio =
       sysParams.fatorMetanoAterroKgCo2ePorKg.valor / 0.68;
@@ -209,15 +395,18 @@ export function App() {
       ) / Math.max(1, sysParams.fatoresNcm.length);
     const fatorProdRatio = mediaNcmProd / 6.926;
 
-    const manualIncidents = incidents.filter((i) => i.source === 'MANUAL_DOCK');
-    const mitigatedIncidents = incidents.filter(
+    const manualIncidents = mockIncidents.filter(
+      (i) => i.source === 'MANUAL_DOCK'
+    );
+    const mitigatedIncidents = mockIncidents.filter(
       (i) => i.status === 'MITIGATED' && i.resolution
     );
 
     const extraManualFoodAterroTon = manualIncidents.reduce(
       (acc, i) =>
         acc +
-        (i.emissions.productionCo2eKg + i.emissions.landfillMethaneCo2eKg) / 1000,
+        (i.emissions.productionCo2eKg + i.emissions.landfillMethaneCo2eKg) /
+          1000,
       0
     );
     const extraManualTransportTon = manualIncidents.reduce(
@@ -243,7 +432,8 @@ export function App() {
     );
 
     const baseAlimentoAterro =
-      (94.0 * fatorProdRatio + 44.5 * fatorMethaneRatio) +
+      94.0 * fatorProdRatio +
+      44.5 * fatorMethaneRatio +
       (hasUploadedExtraBatch ? 3.7 : 0) +
       extraManualFoodAterroTon;
     const baseFreteMorto =
@@ -275,8 +465,10 @@ export function App() {
       currentSuppliers.reduce((acc, s) => acc + s.pesoTotalTon, 0) +
       extraManualWeightTon;
     const mediaDevPct =
-      currentSuppliers.reduce((acc, s) => acc + s.taxaDevolucaoPct, 0) /
-      currentSuppliers.length;
+      currentSuppliers.length > 0
+        ? currentSuppliers.reduce((acc, s) => acc + s.taxaDevolucaoPct, 0) /
+          currentSuppliers.length
+        : 0;
 
     const economiaProjetadaTon =
       activeScenarios.reduce((acc, s) => acc + s.reducaoCo2eTon, 0) +
@@ -307,35 +499,61 @@ export function App() {
       prejuizoTotalBRL: prejTotalBRL,
       taxaDevolucaoMediaPct: Number(mediaDevPct.toFixed(1)),
       toneladasAlimentoPerdido: Number(tonPerdidas.toFixed(1)),
-      emissaoIncorridaEvitavelTon:
-        backendKpis?.emissaoIncorridaEvitavelTon ??
-        Number((freteLiquido + alimentoLiquido * 0.32).toFixed(1)),
-      emissaoEmbutidaDesperdicadaTon:
-        backendKpis?.emissaoEmbutidaDesperdicadaTon ??
-        Number((alimentoLiquido * 0.68).toFixed(1)),
-      valorDevolvidoSemLastroBrl:
-        backendKpis?.valorDevolvidoSemLastroBrl ?? 341280.5,
-      devolucoesSemLastroCount: backendKpis?.devolucoesSemLastroCount ?? 26,
+      emissaoIncorridaEvitavelTon: Number(
+        (freteLiquido + alimentoLiquido * 0.32).toFixed(1)
+      ),
+      emissaoEmbutidaDesperdicadaTon: Number((alimentoLiquido * 0.68).toFixed(1)),
+      valorDevolvidoSemLastroBrl: 341280.5,
+      devolucoesSemLastroCount: 26,
     };
-  }, [hasUploadedExtraBatch, activeScenarios, currentSuppliers, incidents, paramRevision, backendKpis]);
+  }, [
+    isApiMode,
+    apiKpis,
+    apiBlocks,
+    hasUploadedExtraBatch,
+    activeScenarios,
+    currentSuppliers,
+    mockIncidents,
+    paramRevision,
+  ]);
+
+  // ============================================================================
+  // HANDLERS
+  // ============================================================================
 
   const handleResolveIncident = (resolution: TriageResolution) => {
-    setIncidents((prev) =>
-      prev.map((inc) =>
-        inc.id === resolution.incidentId
-          ? { ...inc, status: 'MITIGATED', resolution }
-          : inc
-      )
-    );
+    if (isApiMode) {
+      setApiLiveIncidents((prev) =>
+        prev.map((inc) =>
+          inc.id === resolution.incidentId
+            ? { ...inc, status: 'MITIGATED', resolution }
+            : inc
+        )
+      );
+      void loadApiDashboardData();
+    } else {
+      setMockIncidents((prev) =>
+        prev.map((inc) =>
+          inc.id === resolution.incidentId
+            ? { ...inc, status: 'MITIGATED', resolution }
+            : inc
+        )
+      );
+    }
     showToast(
       `Destino confirmado: +${formatCurrency(resolution.savedBrl)} recuperados e ${(resolution.savedCo2eKg / 1000).toFixed(2)} tCO2e evitadas.`
     );
   };
 
   const handleAddManualIncident = (newIncident: RefusedLoadIncident) => {
-    setIncidents((prev) => [newIncident, ...prev]);
+    if (isApiMode) {
+      setApiLiveIncidents((prev) => [newIncident, ...prev]);
+      void loadApiDashboardData();
+    } else {
+      setMockIncidents((prev) => [newIncident, ...prev]);
+    }
     showToast(
-      `Recusa registrada (${newIncident.productName} • ${newIncident.refusedWeightKg} kg). Pronta para triagem!`
+      `Recusa registrada (${newIncident.productName} • ${newIncident.refusedWeightKg} kg).`
     );
   };
 
@@ -362,8 +580,13 @@ export function App() {
   };
 
   const handleBatchComplete = (fileName: string) => {
-    setHasUploadedExtraBatch(true);
-    showToast(`Lote ${fileName} cruzado via <refNFe> com sucesso.`);
+    if (isApiMode) {
+      void loadApiDashboardData();
+      showToast(`Arquivo ${fileName} enviado para a fila de ingestão da API.`);
+    } else {
+      setHasUploadedExtraBatch(true);
+      showToast(`Lote ${fileName} cruzado via <refNFe> com sucesso.`);
+    }
   };
 
   const handleFilterAuditBySupplier = (supplierId: string) => {
@@ -378,6 +601,7 @@ export function App() {
       kpiSummary,
       activeScenarios
     );
+    setExportMenuOpen(false);
     showToast(`Planilha baixada: ${fileName}`);
   };
 
@@ -388,14 +612,24 @@ export function App() {
       kpiSummary,
       activeScenarios
     );
+    setExportMenuOpen(false);
     showToast(`Laudo PDF baixado: ${fileName}`);
+  };
+
+  const handleDataSourceModeChanged = (mode: ApiSourceMode) => {
+    setApiStatus(getApiStatus());
+    showToast(
+      mode === 'API'
+        ? `Fonte alterada para API Real (${getApiStatus().baseUrl})`
+        : 'Fonte alterada para Dados Mockados (Local)'
+    );
   };
 
   const currentMeta = TAB_META[activeTab];
   const mitigatedCount = incidents.filter((i) => i.status === 'MITIGATED').length;
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50/70 text-slate-900">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Left Sidebar Navigation */}
       <SidebarNav
         activeTab={activeTab}
@@ -406,108 +640,185 @@ export function App() {
         savedMoneyBRL={kpiSummary.economiaFreteBRL}
         hasUploadedExtraBatch={hasUploadedExtraBatch}
         totalDocsCount={currentAuditRecords.length}
+        dataSourceMode={apiStatus.mode}
       />
 
       {/* Right Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean Minimalist Top Header */}
-        <header className="sticky top-0 z-[500] h-16 border-b border-slate-200/70 bg-white px-6 sm:px-10 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 text-xs text-slate-500 truncate">
-            <span className="font-medium text-slate-800">
+        <header className="sticky top-0 z-[500] h-16 border-b border-slate-200/70 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm px-4 sm:px-8 flex items-center justify-between gap-3 transition-colors">
+          <div className="flex items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+            <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
               {HEADQUARTERS_PLANT.razaoSocial}
             </span>
-            <span className="hidden sm:inline text-slate-300">•</span>
-            <span className="hidden sm:inline">{HEADQUARTERS_PLANT.nome}</span>
-            <button
-              type="button"
-              onClick={() => {
-                const nextMode: ApiSourceMode =
-                  apiMode === 'AUTO_DOTNET' ? 'FORCE_MOCK' : 'AUTO_DOTNET';
-                setApiMode(nextMode);
-                setApiSourceMode(nextMode);
-                setParamRevision((r) => r + 1);
-                showToast(
-                  nextMode === 'AUTO_DOTNET'
-                    ? 'Modo API .NET ativado (http://localhost:5250/api/v1)'
-                    : 'Modo Dados Sintéticos (Mock Local) ativado'
-                );
-              }}
-              title="Clique para alternar entre a API C# (localhost:5250) e os Dados Sintéticos locais"
-              className="ml-1 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 transition-colors cursor-pointer"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  dotNetConnected && apiMode === 'AUTO_DOTNET'
-                    ? 'bg-emerald-500'
-                    : 'bg-amber-500'
-                }`}
-              />
-              {dotNetConnected && apiMode === 'AUTO_DOTNET'
-                ? 'API .NET Online (5250)'
-                : apiMode === 'FORCE_MOCK'
-                ? 'Dados sintéticos (Forçado)'
-                : 'Dados sintéticos (API 5250 offline)'}
-            </button>
+            <span className="hidden xl:inline text-slate-300 dark:text-slate-700">
+              •
+            </span>
+            <span className="hidden xl:inline truncate">
+              {HEADQUARTERS_PLANT.nome}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setManualModalOpen(true)}
-            >
-              <PlusCircle className="h-3.5 w-3.5 text-emerald-700" />
-              + Simular / Registrar Recusa
-            </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Seletor explícito de Fonte de Dados: API Real vs Mock */}
+            <DataSourceSwitcher
+              status={apiStatus}
+              onModeChanged={handleDataSourceModeChanged}
+              onRefreshData={() => void loadApiDashboardData()}
+            />
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportXLSX}
-              className="hidden md:inline-flex"
+            {/* Alternar Modo Claro / Escuro */}
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              aria-label={
+                darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'
+              }
+              title={darkMode ? 'Modo Claro' : 'Modo Escuro'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-              Exportar Planilha (.XLSX)
-            </Button>
+              {darkMode ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )}
+            </button>
 
+            {/* Menu compacto de Exportação (ações secundárias em 2 cliques) */}
+            <div ref={exportMenuRef} className="relative">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="menu"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Exportar</span>
+                <ChevronDown className="h-3 w-3 text-slate-400" />
+              </Button>
+
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full mt-2 z-[950] w-52 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-elevated space-y-0.5"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportPDF}
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                    Exportar Laudo (.PDF)
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportXLSX}
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                    Exportar Planilha (.XLSX)
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Ação principal única do cabeçalho */}
             <Button
               variant="primary"
               size="sm"
-              onClick={handleExportPDF}
-              className="hidden sm:inline-flex"
+              onClick={() => setManualModalOpen(true)}
             >
-              <FileText className="h-3.5 w-3.5" />
-              Exportar Laudo (.PDF)
+              <PlusCircle className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Registrar Recusa</span>
+              <span className="md:hidden">Recusa</span>
             </Button>
           </div>
         </header>
 
         {/* Subtle Toast Notification */}
         <AnimatePresence>
-          {toastMessage && (
+          {toast && (
             <motion.div
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="fixed top-20 right-6 z-[900] rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-md flex items-center gap-2"
+              role={toast.type === 'error' ? 'alert' : 'status'}
+              className={`fixed top-20 right-6 z-[900] rounded-lg px-4 py-2.5 text-xs font-medium text-white shadow-elevated flex items-center gap-2 max-w-md ${
+                toast.type === 'error' ? 'bg-crimson-600' : 'bg-slate-900 dark:bg-slate-800'
+              }`}
             >
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-              <span>{toastMessage}</span>
+              {toast.type === 'error' ? (
+                <AlertCircle className="h-4 w-4 text-white shrink-0" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+              )}
+              <span>{toast.message}</span>
             </motion.div>
           )}
         </AnimatePresence>
 
         {/* Main Workspace */}
-        <main className="flex-1 p-6 sm:p-10 max-w-[1380px] w-full mx-auto space-y-6">
-          {/* Simple Page Header */}
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-              {currentMeta.title}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {currentMeta.subtitle}
-            </p>
+        <main className="flex-1 p-5 sm:p-8 lg:p-10 max-w-[1380px] w-full mx-auto space-y-6">
+          {/* Clean Page Header */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                {currentMeta.title}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                {currentMeta.subtitle}
+              </p>
+            </div>
+
+            {isApiMode && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={apiLoading}
+                onClick={() => void loadApiDashboardData()}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${apiLoading ? 'animate-spin' : ''}`}
+                />
+                Atualizar da API
+              </Button>
+            )}
           </div>
+
+          {/* Banner de erro global quando em modo API Real e a API está indisponível */}
+          {isApiMode && apiError && activeTab !== 'audit' && activeTab !== 'parameters' && (
+            <StatePanel
+              variant="error"
+              compact
+              title="Não foi possível carregar dados da API .NET"
+              description={apiError}
+              action={
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void loadApiDashboardData()}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Tentar novamente
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setApiSourceMode('MOCK');
+                      handleDataSourceModeChanged('MOCK');
+                    }}
+                  >
+                    Alternar para Mock
+                  </Button>
+                </>
+              }
+            />
+          )}
 
           {/* Tab Content */}
           <AnimatePresence mode="wait">
@@ -524,23 +835,29 @@ export function App() {
                 <>
                   <KpiSummary
                     kpis={kpiSummary}
-                    activeSimulationsCount={activeScenarios.length + mitigatedCount}
+                    activeSimulationsCount={
+                      activeScenarios.length + mitigatedCount
+                    }
+                    loading={isApiMode && apiLoading}
                     onOpenIntegrityAudit={() => setActiveTab('audit')}
                   />
                   <CriticalIncidentsQueue
                     incidents={incidents}
+                    loading={isApiMode && apiLoading}
                     onOpenTriage={(inc) => setTriageModalIncident(inc)}
                     onOpenManualModal={() => setManualModalOpen(true)}
                   />
                   <AnalyticsCharts
                     suppliers={currentSuppliers}
-                    monthlyData={MONTHLY_TREND_DATA}
+                    monthlyData={monthlyTrendData}
+                    causesData={causesBreakdown}
                     economiaProjetadaTon={kpiSummary.economiaProjetadaTon}
+                    loading={isApiMode && apiLoading}
                   />
                 </>
               )}
 
-              {/* 2. IMPORTAR XML (NF-e Venda <-> Devolução) */}
+              {/* 2. IMPORTAR XML */}
               {activeTab === 'ingestion' && (
                 <UploadDropzone
                   onBatchComplete={handleBatchComplete}
@@ -554,7 +871,7 @@ export function App() {
                 />
               )}
 
-              {/* 3. MAPA DE QUEBRAS & RAIO 15 KM */}
+              {/* 3. MAPA & VIDA ÚTIL */}
               {activeTab === 'map' && (
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
                   <div className="xl:col-span-8 min-h-[520px] flex flex-col">
@@ -570,109 +887,132 @@ export function App() {
                   </div>
 
                   <div className="xl:col-span-4 flex flex-col">
-                    <Card className="p-5 border-slate-200/70 shadow-none bg-white flex-1 flex flex-col justify-between">
+                    <Card className="p-5 flex-1 flex flex-col justify-between">
                       <div>
-                        <h3 className="text-sm font-semibold text-slate-900">
-                          Fila de Rotas / Cargas Críticas (% Dev)
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          Rotas / Cargas Críticas
                         </h3>
-                        <p className="text-xs text-slate-500 mt-0.5 mb-4">
-                          Clique em uma loja para ver o raio de 15 km ou acione a triagem imediata da carga recusada
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-4">
+                          Clique em uma doca para abrir a isócrona e a triagem.
                         </p>
 
-                        <div className="space-y-3">
-                          {currentSuppliers.map((sup) => {
-                            const isSelected = selectedSupplierId === sup.id;
-                            const matchingIncident = incidents.find((inc) =>
-                              inc.clientName
-                                .toLowerCase()
-                                .includes(sup.cidade.toLowerCase())
-                            );
+                        {isApiMode && apiLoading ? (
+                          <StatePanel
+                            variant="loading"
+                            title="Carregando rotas..."
+                          />
+                        ) : currentSuppliers.length === 0 ? (
+                          <StatePanel
+                            variant="empty"
+                            title="Nenhuma rota auditada"
+                            description="Importe XMLs ou registre uma recusa para plotar docas no mapa."
+                          />
+                        ) : (
+                          <div className="space-y-3">
+                            {currentSuppliers.map((sup) => {
+                              const isSelected = selectedSupplierId === sup.id;
+                              const matchingIncident = incidents.find((inc) =>
+                                inc.clientName
+                                  .toLowerCase()
+                                  .includes(sup.cidade.toLowerCase())
+                              );
 
-                            return (
-                              <div
-                                key={sup.id}
-                                onClick={() => setSelectedSupplierId(sup.id)}
-                                className={`cursor-pointer rounded-lg border p-3.5 transition-colors space-y-2 ${
-                                  isSelected
-                                    ? 'border-emerald-600 bg-emerald-50/40'
-                                    : 'border-slate-200/70 bg-white hover:bg-slate-50/80'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between text-xs">
-                                  <span className="font-semibold text-slate-900">
-                                    {sup.cidade} ({sup.taxaDevolucaoPct}% Dev)
-                                  </span>
-                                  <span className="font-mono font-semibold text-crimson-600">
-                                    {formatCurrency(sup.custoFreteTrimestralBRL)}
-                                  </span>
-                                </div>
-                                <div className="text-[11px] text-slate-500 truncate">
-                                  Cód. Cliente: {sup.codigoCliente} • {sup.insumo}
-                                </div>
-
-                                {matchingIncident && (
-                                  <div className="rounded-md bg-slate-50 border border-slate-200/70 p-2 space-y-1.5">
-                                    <div className="flex flex-wrap items-center justify-between gap-1">
-                                      <Badge
-                                        variant={
-                                          matchingIncident.status === 'MITIGATED'
-                                            ? 'emerald'
-                                            : 'amber'
-                                        }
-                                        className="text-[10px]"
-                                      >
-                                        <Sparkles className="h-2.5 w-2.5" />
-                                        {
-                                          AI_SHORT_LABEL[
-                                            matchingIncident.aiClassification
-                                          ]
-                                        }{' '}
-                                        • {matchingIncident.suggestedUsabilityPercent}%
-                                        aproveitável
-                                      </Badge>
-                                      <span className="font-mono text-[10px] text-slate-400">
-                                        &lt;infCpl&gt;
-                                      </span>
-                                    </div>
-                                    <p className="font-mono text-[10px] text-slate-600 line-clamp-2 leading-relaxed">
-                                      "{matchingIncident.infCplRaw}"
-                                    </p>
-                                    <div className="pt-1 flex items-center justify-between">
-                                      <span className="text-[10px] text-emerald-700 font-medium truncate">
-                                        ↳ Raio 15km: {sup.hubEscoamento15km.nome}
-                                      </span>
-                                      <Button
-                                        variant={
-                                          matchingIncident.status === 'MITIGATED'
-                                            ? 'outline'
-                                            : 'primary'
-                                        }
-                                        size="sm"
-                                        className="h-7 px-2.5 text-[11px]"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setTriageModalIncident(matchingIncident);
-                                        }}
-                                      >
-                                        {matchingIncident.status === 'MITIGATED'
-                                          ? 'Ver Triagem'
-                                          : 'Resolver Destino'}
-                                        <ArrowRight className="h-3 w-3" />
-                                      </Button>
-                                    </div>
+                              return (
+                                <div
+                                  key={sup.id}
+                                  onClick={() => setSelectedSupplierId(sup.id)}
+                                  className={`cursor-pointer rounded-lg border p-3.5 transition-colors space-y-2 ${
+                                    isSelected
+                                      ? 'border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/30'
+                                      : 'border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                      {sup.cidade} ({sup.taxaDevolucaoPct}% Dev)
+                                    </span>
+                                    <span className="font-mono font-semibold text-crimson-600 dark:text-red-400">
+                                      {formatCurrency(
+                                        sup.custoFreteTrimestralBRL
+                                      )}
+                                    </span>
                                   </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    {sup.codigoCliente} • {sup.insumo}
+                                  </div>
+
+                                  {matchingIncident && (
+                                    <div className="rounded-md bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 p-2 space-y-1.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-1">
+                                        <Badge
+                                          variant={
+                                            matchingIncident.status ===
+                                            'MITIGATED'
+                                              ? 'emerald'
+                                              : 'amber'
+                                          }
+                                          className="text-[10px]"
+                                        >
+                                          <Sparkles className="h-2.5 w-2.5" />
+                                          {
+                                            AI_SHORT_LABEL[
+                                              matchingIncident.aiClassification
+                                            ]
+                                          }{' '}
+                                          •{' '}
+                                          {
+                                            matchingIncident.suggestedUsabilityPercent
+                                          }
+                                          %
+                                        </Badge>
+                                        <span className="font-mono text-[10px] text-slate-400">
+                                          &lt;infCpl&gt;
+                                        </span>
+                                      </div>
+                                      <p className="font-mono text-[10px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                                        &quot;{matchingIncident.infCplRaw}&quot;
+                                      </p>
+                                      <div className="pt-1 flex items-center justify-between gap-2">
+                                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium truncate">
+                                          ↳ {sup.hubEscoamento15km.nome}
+                                        </span>
+                                        <Button
+                                          variant={
+                                            matchingIncident.status ===
+                                            'MITIGATED'
+                                              ? 'outline'
+                                              : 'primary'
+                                          }
+                                          size="sm"
+                                          className="h-7 px-2.5 text-[11px] shrink-0"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setTriageModalIncident(
+                                              matchingIncident
+                                            );
+                                          }}
+                                        >
+                                          {matchingIncident.status ===
+                                          'MITIGATED'
+                                            ? 'Ver Triagem'
+                                            : 'Resolver'}
+                                          <ArrowRight className="h-3 w-3" />
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </Card>
                   </div>
                 </div>
               )}
 
-              {/* 4. MOTOR EM DOIS TEMPOS (PREVENÇÃO & ROTA 15 KM) */}
+              {/* 4. PREVENÇÃO & ROTA */}
               {activeTab === 'simulator' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
@@ -697,7 +1037,9 @@ export function App() {
                         }
                         onFilterAuditBySupplier={handleFilterAuditBySupplier}
                         onOpenSimulator={() => {
-                          if (!activeScenarioIds.includes('scen-steel-campinas')) {
+                          if (
+                            !activeScenarioIds.includes('scen-steel-campinas')
+                          ) {
                             handleToggleScenario('scen-steel-campinas');
                           }
                         }}
@@ -707,13 +1049,14 @@ export function App() {
 
                   <CriticalIncidentsQueue
                     incidents={incidents}
+                    loading={isApiMode && apiLoading}
                     onOpenTriage={(inc) => setTriageModalIncident(inc)}
                     onOpenManualModal={() => setManualModalOpen(true)}
                   />
                 </div>
               )}
 
-              {/* 5. AUDITORIA & CADEIA FISCAL CENTRALIZADA */}
+              {/* 5. AUDITORIA & CADEIA FISCAL */}
               {activeTab === 'audit' && (
                 <FiscalLineageView
                   supplierFilterId={supplierTableFilterId}
@@ -721,7 +1064,7 @@ export function App() {
                 />
               )}
 
-              {/* 6. EXPORTAR RELATÓRIOS & TRILHA DE AUDITORIA */}
+              {/* 6. LAUDOS & EVIDÊNCIAS */}
               {activeTab === 'reports' && (
                 <ReportsView
                   kpis={kpiSummary}
@@ -733,12 +1076,12 @@ export function App() {
                 />
               )}
 
-              {/* 7. PARÂMETROS E FATORES CIENTÍFICOS */}
+              {/* 7. PARÂMETROS & FATORES */}
               {activeTab === 'parameters' && (
                 <ParametersView
                   onParametersChanged={() => {
                     setParamRevision((r) => r + 1);
-                    showToast('Parâmetros atualizados! KPIs e scores recalculados.');
+                    showToast('Parâmetros atualizados! KPIs recalculados.');
                   }}
                 />
               )}
@@ -747,7 +1090,7 @@ export function App() {
         </main>
       </div>
 
-      {/* Modal 1: Triagem e Destino da Devolução */}
+      {/* Modal 1: Triagem de Destino */}
       <TriageModal
         incident={triageModalIncident}
         open={Boolean(triageModalIncident)}
@@ -755,7 +1098,7 @@ export function App() {
         onConfirmResolution={handleResolveIncident}
       />
 
-      {/* Modal 2: Registro Rápido / Simulador de Recusa na Doca */}
+      {/* Modal 2: Registro de Recusa na Doca */}
       <ManualIncidentModal
         open={manualModalOpen}
         onOpenChange={setManualModalOpen}
@@ -763,11 +1106,13 @@ export function App() {
         onAddIncident={handleAddManualIncident}
       />
 
-      {/* Modo Demo Flutuante (Simular Recusa + Celular do Motorista + Injetar Devolução Suspeita) */}
+      {/* Barra Flutuante Recolhível de Modo Demo + Celular do Motorista */}
       <DemoControlBar
         onSimulatedRecusa={(detail, incident) => {
-          setIncidents((prev) => [incident, ...prev]);
-          setSelectedSupplierId('cli-campinas-01');
+          handleAddManualIncident(incident);
+          if (currentSuppliers[0]) {
+            setSelectedSupplierId(currentSuppliers[0].id);
+          }
           setActiveTab('map');
           showToast(
             `Recusa na doca detectada! Isócrona calculada (${detail.receptorRecomendado.tempoEstimadoMinutos} min até ${detail.receptorRecomendado.nome}).`
@@ -780,6 +1125,7 @@ export function App() {
           );
         }}
         onOpenTriageForIncident={(inc) => setTriageModalIncident(inc)}
+        onNotifyError={(msg) => showToast(msg, 'error')}
       />
     </div>
   );

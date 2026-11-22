@@ -9,6 +9,8 @@ import {
   MapPin,
   Clock,
   Tag,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import {
   Badge,
@@ -23,7 +25,15 @@ import {
   AiIncidentClassification,
   ReceptorAlcancavel,
 } from '@/types/carbon';
-import { obterParametrosSincrono } from '@/api/carbonApi';
+import { DisposalDestination } from '@/types/efEntities';
+import {
+  atualizarDestinoAuditItem,
+  formatApiErrorMessage,
+  getApiSourceMode,
+  IsochroneMapResult,
+  obterIsocronaEReceptores,
+  obterParametrosSincrono,
+} from '@/api/carbonApi';
 import { RECEPTORES_MOCK } from '@/mocks/receptoresMock';
 import { filtrarReceptoresPorIsocrona } from '@/lib/isocrona';
 import { calcularVidaUtilRestante } from '@/lib/vidaUtil';
@@ -41,6 +51,20 @@ export function getAiClassificationLabel(
       return 'Quebra de temperatura';
     case 'COMMERCIAL_ERROR':
       return 'Erro comercial / pedido';
+  }
+}
+
+function mapTriageToDisposal(dest: TriageDestination): DisposalDestination {
+  switch (dest) {
+    case 'REDIRECT_DISCOUNT':
+      return 'DiscountRedirection';
+    case 'FOOD_BANK_DONATION':
+      return 'FoodBankDonation';
+    case 'COMPOSTING':
+      return 'Composting';
+    case 'LANDFILL':
+    default:
+      return 'Landfill';
   }
 }
 
@@ -62,7 +86,7 @@ const DESTINATION_CARDS: {
     id: 'REDIRECT_DISCOUNT',
     title: 'Redirecionar com Desconto',
     subtitle:
-      'Revenda imediata a comprador alcançável na isócrona; recupera valor e evita 100% do metano.',
+      'Revenda imediata a comprador na isócrona; recupera valor e evita 100% do metano.',
     badge: 'Recupera até 70% R$',
     icon: Store,
   },
@@ -70,24 +94,24 @@ const DESTINATION_CARDS: {
     id: 'FOOD_BANK_DONATION',
     title: 'Doar para Banco de Alimentos',
     subtitle:
-      'Abate 100% do metano em aterro e preserva a função nutricional com Termo de Doação (Lei 14.016).',
-    badge: 'Impacto Social + 100% Clima',
+      'Abate 100% do metano em aterro e preserva a função nutricional (Lei 14.016).',
+    badge: 'Impacto Social + Clima',
     icon: HeartHandshake,
   },
   {
     id: 'COMPOSTING',
     title: 'Compostagem Industrial',
     subtitle:
-      'Quando impróprio para consumo humano; abate 85% do metano de aterro sanitário com MTR/CDF.',
-    badge: 'Abate 85% Metano (CH4)',
+      'Quando impróprio para consumo; abate 85% do metano de aterro com MTR/CDF.',
+    badge: 'Abate 85% CH4',
     icon: Sprout,
   },
   {
     id: 'LANDFILL',
     title: 'Descarte em Aterro Sanitário',
     subtitle:
-      'Cenário base sem mitigação; perda total da mercadoria, frete morto e emissão integral de metano.',
-    badge: 'Sem Abatimento (0%)',
+      'Cenário base sem mitigação; perda total da mercadoria e emissão integral.',
+    badge: 'Sem Abatimento',
     icon: Trash2,
   },
 ];
@@ -103,19 +127,55 @@ export const TriageModal: React.FC<TriageModalProps> = ({
     useState<TriageDestination>('REDIRECT_DISCOUNT');
   const [targetLocationId, setTargetLocationId] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [apiIso, setApiIso] = useState<IsochroneMapResult | null>(null);
+  const [loadingIso, setLoadingIso] = useState(false);
 
   const parametros = obterParametrosSincrono();
+  const isApiMode = getApiSourceMode() === 'API';
 
   const fatorNcm = useMemo(() => {
     if (!incident) return parametros.fatoresNcm[0];
     return (
       parametros.fatoresNcm.find((f) =>
-        incident.ncm.replace(/\D/g, '').startsWith(f.ncm.replace(/\D/g, '').slice(0, 4))
+        incident.ncm
+          .replace(/\D/g, '')
+          .startsWith(f.ncm.replace(/\D/g, '').slice(0, 4))
       ) ?? parametros.fatoresNcm[0]
     );
   }, [incident, parametros]);
 
-  const vidaUtil = useMemo(() => {
+  useEffect(() => {
+    if (!open || !incident || !isApiMode) {
+      setApiIso(null);
+      setLoadingIso(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingIso(true);
+    void obterIsocronaEReceptores(
+      incident.docaLat ?? -22.9099,
+      incident.docaLng ?? -47.0626,
+      60,
+      incident.ncm,
+      incident.tempC ?? fatorNcm.tempReferenciaC + 6,
+      incident.elapsedHours ?? 3.2
+    )
+      .then((res) => {
+        if (!cancelled) setApiIso(res);
+      })
+      .catch(() => {
+        if (!cancelled) setApiIso(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingIso(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, incident, isApiMode, fatorNcm.tempReferenciaC]);
+
+  const localVidaUtil = useMemo(() => {
     return calcularVidaUtilRestante({
       vidaUtilBaseHoras: fatorNcm.vidaUtilBaseHoras,
       tempReferenciaC: fatorNcm.tempReferenciaC,
@@ -124,18 +184,20 @@ export const TriageModal: React.FC<TriageModalProps> = ({
     });
   }, [fatorNcm, incident]);
 
-  // Filtra receptores alcançáveis dentro da isócrona de vida útil restante
+  const vidaUtil = isApiMode && apiIso ? apiIso.vidaUtil : localVidaUtil;
+
   const receptoresAlcancaveis: ReceptorAlcancavel[] = useMemo(() => {
     if (!incident) return [];
-    const lat = incident.docaLat ?? -22.9099;
-    const lng = incident.docaLng ?? -47.0626;
-    const todos = filtrarReceptoresPorIsocrona(
-      lat,
-      lng,
-      RECEPTORES_MOCK,
-      Math.max(25, vidaUtil.minutosRestantesTotal),
-      parametros.velocidadeMediaUrbanaKmh.valor
-    );
+    const todos =
+      isApiMode && apiIso
+        ? apiIso.receptores
+        : filtrarReceptoresPorIsocrona(
+            incident.docaLat ?? -22.9099,
+            incident.docaLng ?? -47.0626,
+            RECEPTORES_MOCK,
+            Math.max(25, localVidaUtil.minutosRestantesTotal),
+            parametros.velocidadeMediaUrbanaKmh.valor
+          );
 
     if (destination === 'REDIRECT_DISCOUNT') {
       return todos.filter(
@@ -152,10 +214,18 @@ export const TriageModal: React.FC<TriageModalProps> = ({
       return todos.filter((r) => r.tipo === 'COMPOSTAGEM');
     }
     return [];
-  }, [incident, destination, vidaUtil.minutosRestantesTotal, parametros]);
+  }, [
+    incident,
+    destination,
+    isApiMode,
+    apiIso,
+    localVidaUtil.minutosRestantesTotal,
+    parametros,
+  ]);
 
   useEffect(() => {
     if (incident) {
+      setSubmitError(null);
       setUsabilityPercent(
         incident.resolution?.usabilityPercent ??
           incident.suggestedUsabilityPercent
@@ -174,7 +244,6 @@ export const TriageModal: React.FC<TriageModalProps> = ({
     }
   }, [receptoresAlcancaveis]);
 
-  // Cálculo de Preço Sugerido ancorado no Valor de Referência (Parâmetro) × Aproveitamento
   const calculations = useMemo(() => {
     if (!incident) {
       return {
@@ -196,7 +265,6 @@ export const TriageModal: React.FC<TriageModalProps> = ({
     const fatorRecuperacaoRevenda =
       parametros.recuperacaoDestinoPct.REDIRECT_DISCOUNT.valorPct / 100;
 
-    // Preço sugerido por kg = Preço de Referência (Parâmetro) * Aproveitamento * Fator Recuperação
     const precoSugeridoKgBrl = Number(
       (
         fatorNcm.precoReferenciaBrlKg *
@@ -224,21 +292,18 @@ export const TriageModal: React.FC<TriageModalProps> = ({
           (productionCo2eKg + landfillMethaneCo2eKg) * ratio +
           transportCo2eKg * 0.5;
         break;
-
       case 'FOOD_BANK_DONATION':
         savedBrl = incident.deadFreightBrl * 0.55;
         savedCo2eKg =
           (productionCo2eKg + landfillMethaneCo2eKg) * ratio +
           transportCo2eKg * 0.5;
         break;
-
       case 'COMPOSTING':
         savedBrl = incident.deadFreightBrl * 0.35;
         savedCo2eKg =
           landfillMethaneCo2eKg *
           (parametros.recuperacaoDestinoPct.COMPOSTING.abateMetanoPct / 100);
         break;
-
       case 'LANDFILL':
       default:
         savedBrl = 0;
@@ -270,81 +335,118 @@ export const TriageModal: React.FC<TriageModalProps> = ({
     destination === 'COMPOSTING';
 
   const handleConfirm = async () => {
+    setSubmitError(null);
     setIsSubmitting(true);
-    const selectedLoc = receptoresAlcancaveis.find(
-      (l) => l.id === targetLocationId
-    );
+    try {
+      const selectedLoc = receptoresAlcancaveis.find(
+        (l) => l.id === targetLocationId
+      );
 
-    const resolution: TriageResolution = {
-      incidentId: incident.id,
-      destination,
-      usabilityPercent,
-      targetLocationId: needsRouteSelect ? targetLocationId : 'LANDFILL_DEFAULT',
-      targetLocationName: selectedLoc?.nome,
-      suggestedPricePerKgBrl: calculations.precoSugeridoKgBrl,
-      savedBrl: calculations.savedBrl,
-      savedCo2eKg: calculations.savedCo2eKg,
-      savedCo2eRangeKg: calculations.savedCo2eRangeKg,
-    };
+      if (isApiMode && incident.auditItemId) {
+        await atualizarDestinoAuditItem(
+          incident.auditItemId,
+          mapTriageToDisposal(destination),
+          usabilityPercent,
+          needsRouteSelect ? targetLocationId : undefined
+        );
+      }
 
-    onConfirmResolution(resolution);
-    setIsSubmitting(false);
-    onOpenChange(false);
+      const resolution: TriageResolution = {
+        incidentId: incident.id,
+        destination,
+        usabilityPercent,
+        targetLocationId: needsRouteSelect
+          ? targetLocationId
+          : 'LANDFILL_DEFAULT',
+        targetLocationName: selectedLoc?.nome,
+        suggestedPricePerKgBrl: calculations.precoSugeridoKgBrl,
+        savedBrl: calculations.savedBrl,
+        savedCo2eKg: calculations.savedCo2eKg,
+        savedCo2eRangeKg: calculations.savedCo2eRangeKg,
+      };
+
+      onConfirmResolution(resolution);
+      onOpenChange(false);
+    } catch (err) {
+      setSubmitError(formatApiErrorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <div className="space-y-4 min-w-0 w-full pr-1">
-          {/* Header */}
-          <div className="space-y-2 border-b border-slate-100 pb-3.5">
+          <div className="space-y-2 border-b border-slate-100 dark:border-slate-800 pb-3.5">
             <div className="flex flex-wrap items-center gap-2 pr-6">
               <Badge variant="crimson">NF #{incident.nfeNumber}</Badge>
               <Badge variant="sage">
-                <Sparkles className="h-3 w-3 text-emerald-700" />
+                <Sparkles className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
                 {getAiClassificationLabel(incident.aiClassification)} •{' '}
                 {incident.suggestedUsabilityPercent}% aproveitável
               </Badge>
               <Badge variant={vidaUtil.critico ? 'crimson' : 'amber'}>
-                <Clock className="h-3 w-3" />
+                {loadingIso ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Clock className="h-3 w-3" />
+                )}
                 Janela Q10: {vidaUtil.formatado}
               </Badge>
             </div>
 
-            <h3 className="text-base font-bold text-slate-900 break-words">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 break-words">
               Triagem de Destino — {incident.productName} (NCM {incident.ncm})
             </h3>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
               <span>
-                Cliente: <strong className="text-slate-900">{incident.clientName}</strong>
+                Cliente:{' '}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {incident.clientName}
+                </strong>
               </span>
               <span>
                 Peso:{' '}
-                <strong className="font-mono text-slate-900">
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
                   {formatInteger(incident.refusedWeightKg)} kg
                 </strong>
               </span>
               <span>
                 Mercadoria:{' '}
-                <strong className="font-mono text-crimson-600">
+                <strong className="font-mono text-crimson-600 dark:text-red-400">
                   {formatCurrency(incident.loadValueBrl)}
                 </strong>
               </span>
             </div>
           </div>
 
-          {/* 1. Slider de Aproveitamento + Preço Sugerido Ancorado */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+          {submitError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-crimson-200 dark:border-red-900/60 bg-crimson-50/70 dark:bg-red-950/30 p-3 text-xs text-crimson-800 dark:text-red-300 flex items-start gap-2"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          {/* 1. Slider de Aproveitamento */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <label
                 htmlFor="usability-slider"
-                className="text-xs font-semibold text-slate-800"
+                className="text-xs font-semibold text-slate-800 dark:text-slate-200"
               >
-                1. Aproveitamento Físico da Carga (0% a 100%)
+                1. Aproveitamento Físico (0% a 100%)
               </label>
-              <span className="font-mono text-sm font-bold text-emerald-700">
-                {usabilityPercent}% ({Math.round((incident.refusedWeightKg * usabilityPercent) / 100)} kg)
+              <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                {usabilityPercent}% (
+                {Math.round(
+                  (incident.refusedWeightKg * usabilityPercent) / 100
+                )}{' '}
+                kg)
               </span>
             </div>
 
@@ -356,30 +458,30 @@ export const TriageModal: React.FC<TriageModalProps> = ({
               step={5}
               value={usabilityPercent}
               onChange={(e) => setUsabilityPercent(Number(e.target.value))}
-              className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+              className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-600"
             />
 
             {destination === 'REDIRECT_DISCOUNT' && (
-              <div className="pt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-slate-200/70">
-                <span className="inline-flex items-center gap-1 text-slate-600">
-                  <Tag className="h-3.5 w-3.5 text-emerald-700" />
-                  Preço de referência (Parâmetro NCM):{' '}
-                  <strong className="font-mono">
+              <div className="pt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-slate-200/70 dark:border-slate-700">
+                <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
+                  <Tag className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                  Referência NCM:{' '}
+                  <strong className="font-mono text-slate-900 dark:text-slate-100">
                     {formatCurrency(fatorNcm.precoReferenciaBrlKg)}/kg
                   </strong>
                 </span>
-                <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                  Preço Sugerido: {formatCurrency(calculations.precoSugeridoKgBrl)}/kg (-
-                  {calculations.descontoSugeridoPct}% desc.)
+                <span className="font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                  Sugerido: {formatCurrency(calculations.precoSugeridoKgBrl)}/kg
+                  (-{calculations.descontoSugeridoPct}%)
                 </span>
               </div>
             )}
           </div>
 
-          {/* 2. Seletor de Destino (4 cards) */}
+          {/* 2. Seletor de Destino */}
           <div className="space-y-2">
-            <span className="text-xs font-semibold text-slate-800 block">
-              2. Selecione o Destino Operacional
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block">
+              2. Destino Operacional
             </span>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -387,27 +489,26 @@ export const TriageModal: React.FC<TriageModalProps> = ({
                 const Icon = card.icon;
                 const isSelected = destination === card.id;
                 return (
-                  <div
+                  <button
                     key={card.id}
+                    type="button"
                     onClick={() => setDestination(card.id)}
-                    className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between gap-1.5 ${
+                    className={`cursor-pointer rounded-xl border p-3 text-left transition-colors flex flex-col justify-between gap-1.5 ${
                       isSelected
-                        ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                        ? 'border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/30 ring-1 ring-emerald-600'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Icon className="h-4 w-4 text-slate-800" />
-                        <span className="text-xs font-bold text-slate-900">
-                          {card.title}
-                        </span>
-                      </div>
+                    <div className="flex items-center gap-2">
+                      <Icon className="h-4 w-4 text-slate-800 dark:text-slate-200 shrink-0" />
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {card.title}
+                      </span>
                     </div>
-                    <p className="text-[11px] text-slate-500 leading-snug">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                       {card.subtitle}
                     </p>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -418,30 +519,37 @@ export const TriageModal: React.FC<TriageModalProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="route-target-select"
-                className="text-xs font-semibold text-slate-800 flex items-center gap-1.5"
+                className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5"
               >
-                <MapPin className="h-3.5 w-3.5 text-emerald-700" />
-                3. Receptor Alcançável na Isócrona ({receptoresAlcancaveis.length}{' '}
-                disponíveis dentro da janela)
+                <MapPin className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                3. Receptor na Isócrona ({receptoresAlcancaveis.length}{' '}
+                disponível(is))
               </label>
               <select
                 id="route-target-select"
                 value={targetLocationId}
                 onChange={(e) => setTargetLocationId(e.target.value)}
-                className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:outline-none"
               >
-                {receptoresAlcancaveis.map((loc) => (
-                  <option key={loc.id} value={loc.id}>
-                    {loc.nome} — {loc.tempoEstimadoMinutos} min ({loc.distanciaKm}{' '}
-                    km • Cap. {loc.capacidadeRecebimentoKg} kg)
+                {receptoresAlcancaveis.length === 0 ? (
+                  <option value="">
+                    Nenhum receptor alcançável na janela térmica
                   </option>
-                ))}
+                ) : (
+                  receptoresAlcancaveis.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.nome} — {loc.tempoEstimadoMinutos} min (
+                      {loc.distanciaKm} km • Cap. {loc.capacidadeRecebimentoKg}{' '}
+                      kg)
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           )}
 
-          {/* Rodapé com R$ recuperado e kgCO2e evitado + faixa mín-máx */}
-          <div className="rounded-xl border border-slate-900 bg-slate-900 text-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {/* Rodapé */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900 text-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-6">
               <div>
                 <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
@@ -456,7 +564,7 @@ export const TriageModal: React.FC<TriageModalProps> = ({
 
               <div>
                 <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
-                  Emissões Evitadas (c/ Faixa Mín–Máx)
+                  Emissões Evitadas
                 </span>
                 <div className="flex items-baseline gap-2">
                   <span className="font-mono text-lg font-bold text-white">
@@ -474,11 +582,15 @@ export const TriageModal: React.FC<TriageModalProps> = ({
               variant="primary"
               size="md"
               disabled={isSubmitting}
-              onClick={handleConfirm}
+              onClick={() => void handleConfirm()}
               className="shrink-0"
             >
-              <CheckCircle2 className="h-4 w-4" />
-              Confirmar Destino
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              {isSubmitting ? 'Salvando...' : 'Confirmar Destino'}
             </Button>
           </div>
         </div>

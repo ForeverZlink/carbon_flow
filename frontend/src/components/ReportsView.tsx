@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   FileSpreadsheet,
-  FileText,
   Download,
   ShieldCheck,
   QrCode,
@@ -13,7 +12,7 @@ import {
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import QRCode from 'qrcode';
-import { Badge, Button, Card } from '@/components/ui/primitives';
+import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
 import {
   FiscalAuditRecord,
   KpiSummaryData,
@@ -34,9 +33,6 @@ interface ReportsViewProps {
   onExportPDF: () => void;
 }
 
-/**
- * Calcula o hash SHA-256 real via Web Crypto API (crypto.subtle) do conteúdo do laudo.
- */
 async function calcularSha256Hex(payload: string): Promise<string> {
   if (typeof window !== 'undefined' && window.crypto?.subtle) {
     const encoder = new TextEncoder();
@@ -79,7 +75,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     });
   }, [kpis, records.length, parametros.gwpVersion]);
 
-  // Gera o Laudo Oficial em PDF com QR Code + Hash SHA-256 (crypto.subtle) + Metodologia GHG / FLW
   const handleGenerateSignedAuditPdf = async () => {
     setGeneratingPdf(true);
     try {
@@ -121,7 +116,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
       autoTable(doc, {
         startY: 45,
-        head: [['Indicador Auditado', 'Valor Apurado', 'Metodologia / Escopo 3', 'Premissa / Fator']],
+        head: [
+          [
+            'Indicador Auditado',
+            'Valor Apurado',
+            'Metodologia / Escopo 3',
+            'Premissa / Fator',
+          ],
+        ],
         body: [
           [
             'Prejuízo Financeiro Total',
@@ -131,13 +133,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           ],
           [
             'Emissão Incorrida Evitável (Frete + Metano)',
-            `${formatNumber(kpis.emissaoIncorridaEvitavelTon ?? 54.6, 1)} tCO2e`,
+            `${formatNumber(kpis.emissaoIncorridaEvitavelTon ?? 0, 1)} tCO2e`,
             'GHG Protocol Cat. 4/9 + Cat. 5 (Aterro)',
             `Diesel: ${parametros.dieselRefrigeradoKgCo2ePorTkm.valor} kg/t.km | CH4: ${parametros.fatorMetanoAterroKgCo2ePorKg.valor} kg/kg`,
           ],
           [
             'Emissão Embutida Desperdiçada (Produção)',
-            `${formatNumber(kpis.emissaoEmbutidaDesperdicadaTon ?? 94.0, 1)} tCO2e`,
+            `${formatNumber(kpis.emissaoEmbutidaDesperdicadaTon ?? 0, 1)} tCO2e`,
             'FLW Standard / FAO (Contrafactual)',
             'Emissão agrícola preservada via redirecionamento',
           ],
@@ -175,16 +177,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             'Total CO2e',
           ],
         ],
-        body: suppliers.map((s) => [
-          `${s.codigoCliente} - ${s.nomeFantasia.slice(0, 20)}`,
-          `${s.cidade}/${s.uf}`,
-          `${s.taxaDevolucaoPct}%`,
-          `${s.itemCode} (${s.ncm})`,
-          `${formatNumber(s.emissaoComprasTon, 1)} t`,
-          `${formatNumber(s.emissaoFreteTon, 1)} t`,
-          formatCurrency(s.custoFreteTrimestralBRL),
-          `${formatNumber(s.emissaoTotalTon, 1)} t`,
-        ]),
+        body:
+          suppliers.length > 0
+            ? suppliers.map((s) => [
+                `${s.codigoCliente} - ${s.nomeFantasia.slice(0, 20)}`,
+                `${s.cidade}/${s.uf}`,
+                `${s.taxaDevolucaoPct}%`,
+                `${s.itemCode} (${s.ncm})`,
+                `${formatNumber(s.emissaoComprasTon, 1)} t`,
+                `${formatNumber(s.emissaoFreteTon, 1)} t`,
+                formatCurrency(s.custoFreteTrimestralBRL),
+                `${formatNumber(s.emissaoTotalTon, 1)} t`,
+              ])
+            : [['Sem rotas auditadas no período', '—', '—', '—', '—', '—', '—', '—']],
         styles: { fontSize: 7.2, cellPadding: 2 },
         headStyles: { fillColor: [4, 120, 87], textColor: 255 },
         margin: { left: 14, right: 14 },
@@ -194,7 +199,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable
           .finalY + 8;
 
-      // Bloco de Assinatura Criptográfica SHA-256 + QR Code
       doc.setDrawColor(15, 23, 42);
       doc.setFillColor(248, 250, 252);
       doc.roundedRect(14, afterTableY, 182, 34, 2, 2, 'FD');
@@ -220,7 +224,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       doc.setTextColor(71, 85, 105);
       doc.text(
         doc.splitTextToSize(
-          'Este laudo foi gerado deterministicamente a partir das chaves de acesso de 44 dígitos (NF-e Mod. 55 e CT-e Mod. 57) e fatores científicos parametrizados. Escaneie o QR Code para validar o hash SHA-256 do lote.',
+          'Este laudo foi gerado deterministicamente a partir das chaves de acesso de 44 dígitos (NF-e Mod. 55 e CT-e Mod. 57) e fatores científicos parametrizados.',
           142
         ),
         49,
@@ -233,10 +237,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
   };
 
-  // Documentos Pré-Preenchidos (Termo de Doação, MTR/CDF Compostagem, Notificação de Contestação)
   const gerarDocumentoPrePreenchidoPdf = (
     tipo: 'DOACAO' | 'MTR_COMPOSTAGEM' | 'CONTESTACAO'
   ) => {
+    const rec = records[0];
+    if (!rec) return;
+
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
@@ -250,9 +256,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     doc.setFontSize(12);
 
     const titulos = {
-      DOACAO: 'TERMO DE DOACAO DE ALIMENTOS + DADOS PARA NF-E DE DOACAO (LEI 14.016/2020)',
-      MTR_COMPOSTAGEM: 'DADOS PREPARADOS PARA MTR / CDF — COMPOSTAGEM INDUSTRIAL (SINIR)',
-      CONTESTACAO: 'MINUTA TECNICA DE CONTESTACAO DE DEVOLUCAO SEM LASTRO FISCAL',
+      DOACAO:
+        'TERMO DE DOACAO DE ALIMENTOS + DADOS PARA NF-E DE DOACAO (LEI 14.016/2020)',
+      MTR_COMPOSTAGEM:
+        'DADOS PREPARADOS PARA MTR / CDF — COMPOSTAGEM INDUSTRIAL (SINIR)',
+      CONTESTACAO:
+        'MINUTA TECNICA DE CONTESTACAO DE DEVOLUCAO SEM LASTRO FISCAL',
     };
     doc.text(titulos[tipo], 14, 12);
 
@@ -269,59 +278,39 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     doc.setFont('courier', 'normal');
     doc.setFontSize(8.5);
 
-    const rec = records[0];
     let corpo = '';
-
     if (tipo === 'DOACAO') {
       corpo =
-        `1. DADOS DO DOADOR (DISTRIBUIDOR):\n` +
+        `1. DADOS DO DOADOR:\n` +
         `   Razão Social: ${HEADQUARTERS_PLANT.razaoSocial}\n` +
         `   CNPJ: ${HEADQUARTERS_PLANT.cnpj} | Município: ${HEADQUARTERS_PLANT.nome}\n\n` +
-        `2. DADOS DO RECEPTOR (BANCO DE ALIMENTOS / ENTIDADE SOCIAL):\n` +
-        `   Entidade: Banco Municipal de Alimentos de Campinas (ISA - CEASA)\n` +
-        `   Enquadramento Legal: Lei Federal nº 14.016/2020 (Combate ao Desperdício de Alimentos)\n\n` +
-        `3. DADOS PREPARADOS PARA EMISSÃO DA NF-E DE DOAÇÃO NA SEFAZ:\n` +
-        `   • Natureza da Operação (natOp): DOACAO DE EXCEDENTE ALIMENTAR PERECIVEL\n` +
-        `   • CFOP Sugerido: 5.910 (Remessa em bonificação, doação ou brinde)\n` +
-        `   • Chave NF-e Venda Referenciada (<refNFe>): ${rec.chaveNfeOriginalRef}\n` +
-        `   • Chave NF-e Devolução de Origem: ${rec.chaveAcesso}\n` +
-        `   • Produto / NCM: ${rec.insumoDescricao} (NCM ${rec.ncmCodigo} | Cód. Item ${rec.itemCode})\n` +
-        `   • Peso Líquido Doado: ${rec.pesoKg} KG (Laudo de Aproveitamento: 90% próprio p/ consumo humano)\n` +
-        `   • Abatimento Climático: -${formatNumber(rec.co2eAlimentoAterroKg, 1)} kg CO2e evitados (100% metano abatido)\n\n` +
-        `4. DECLARAÇÃO DE SEGURANÇA SANITÁRIA:\n` +
-        `   Atestamos que a carga encontrava-se dentro da janela termodinâmica de vida útil (modelo Q10 = 2)\n` +
-        `   no momento da triagem na doca, mantendo suas propriedades nutricionais e sanitárias.`;
+        `2. ENQUADRAMENTO LEGAL:\n` +
+        `   Lei Federal nº 14.016/2020 (Combate ao Desperdício de Alimentos) • CFOP Sugerido: 5.910\n\n` +
+        `3. DADOS DA CARGA:\n` +
+        `   • Chave NF-e Venda (<refNFe>): ${rec.chaveNfeOriginalRef}\n` +
+        `   • Chave NF-e Devolução: ${rec.chaveAcesso}\n` +
+        `   • Produto / NCM: ${rec.insumoDescricao} (NCM ${rec.ncmCodigo})\n` +
+        `   • Peso Líquido: ${rec.pesoKg} KG\n` +
+        `   • Abatimento Climático: -${formatNumber(rec.co2eAlimentoAterroKg, 1)} kg CO2e`;
     } else if (tipo === 'MTR_COMPOSTAGEM') {
       corpo =
-        `1. IDENTIFICAÇÃO DO GERADOR (PARA PREENCHIMENTO NO SINIR / SIGOR):\n` +
-        `   Gerador: ${HEADQUARTERS_PLANT.razaoSocial} (CNPJ ${HEADQUARTERS_PLANT.cnpj})\n` +
-        `   Origem do Resíduo: Recusa operacional em doca varejista (NF-e Dev ${rec.numeroDoc})\n\n` +
-        `2. CLASSIFICAÇÃO DO RESÍDUO ORGÂNICO (ABNT NBR 10004 / IBAMA):\n` +
-        `   • Código IBAMA: 20 01 08 (Resíduos biodegradáveis de cozinhas e distribuição de alimentos)\n` +
-        `   • Classe: Resíduo Classe II A — Não Inerte (Perecível Orgânico FLV)\n` +
-        `   • Produto / NCM de Origem: ${rec.insumoDescricao} (NCM ${rec.ncmCodigo})\n` +
-        `   • Massa Total Destinada: ${(rec.pesoKg / 1000).toFixed(3)} Toneladas (${rec.pesoKg} kg)\n\n` +
-        `3. DESTINADOR (PÁTIO DE COMPOSTAGEM INDUSTRIAL):\n` +
-        `   • Unidade Receptora: Pátio de Compostagem Termofílica VerdeCiclo Campinas\n` +
-        `   • Tecnologia de Tratamento: Compostagem Aeróbia Termofílica Controlada\n` +
-        `   • Abatimento de Metano (CH4): 85% em relação ao cenário base de aterro sanitário\n` +
-        `   • Emissão Residual de Compostagem: 0,09 a 0,11 kg CO2e/kg (vs. 0,68 kg CO2e/kg em aterro)\n\n` +
-        `4. OBSERVAÇÃO PARA EMISSÃO DO CDF (CERTIFICADO DE DESTINAÇÃO FINAL):\n` +
-        `   Vincular a chave de acesso ${rec.chaveAcesso} no campo de observações do MTR no sistema SINIR.`;
+        `1. GERADOR (SINIR / SIGOR):\n` +
+        `   ${HEADQUARTERS_PLANT.razaoSocial} (CNPJ ${HEADQUARTERS_PLANT.cnpj})\n\n` +
+        `2. RESÍDUO ORGÂNICO (ABNT NBR 10004 / IBAMA):\n` +
+        `   • Código IBAMA: 20 01 08 | Classe II A — Não Inerte\n` +
+        `   • Produto / NCM: ${rec.insumoDescricao} (NCM ${rec.ncmCodigo})\n` +
+        `   • Massa: ${(rec.pesoKg / 1000).toFixed(3)} t (${rec.pesoKg} kg)\n\n` +
+        `3. REFERÊNCIA FISCAL:\n` +
+        `   Vincular chave ${rec.chaveAcesso} nas observações do MTR no SINIR.`;
     } else {
       corpo =
-        `1. NOTIFICAÇÃO TÉCNICA DE CONTESTAÇÃO DE DEVOLUÇÃO (finNFe = 4):\n` +
-        `   Emitente Destinatário: ${HEADQUARTERS_PLANT.razaoSocial} (CNPJ ${HEADQUARTERS_PLANT.cnpj})\n` +
-        `   Cliente Notificado: ${rec.emitenteRazaoSocial} (Código Cliente: ${rec.codigoCliente})\n` +
-        `   NF-e de Devolução Contestada: Nº ${rec.numeroDoc} | Chave: ${rec.chaveAcesso}\n` +
-        `   NF-e de Saída Original (<refNFe>): Nº ${rec.numeroNfeVendaOriginal} | Chave: ${rec.chaveNfeOriginalRef}\n\n` +
-        `2. DIVERGÊNCIAS APURADAS PELO MOTOR DE INTEGRIDADE:\n` +
-        `   • Regra Violada: R06 PRECO_DIVERGENTE / R04 QTD_DEVOLVIDA_EXCEDE_VENDIDA\n` +
-        `   • Valor Total Contestável: ${formatCurrency(rec.valorNotaBRL)}\n` +
-        `   • Trecho <infCpl> Auditado: "${rec.textoInfCplOriginal}"\n\n` +
-        `3. NOTA CAUTELAR:\n` +
-        `   Este relatório aponta suspeita de irregularidade técnica/fiscal sujeita a validação de\n` +
-        `   acordo comercial vigente entre as partes.`;
+        `1. NOTIFICAÇÃO TÉCNICA DE CONTESTAÇÃO (finNFe = 4):\n` +
+        `   Cliente: ${rec.emitenteRazaoSocial} (${rec.codigoCliente})\n` +
+        `   NF-e Devolução: Nº ${rec.numeroDoc} | Chave: ${rec.chaveAcesso}\n` +
+        `   NF-e Saída Original: Nº ${rec.numeroNfeVendaOriginal} | Chave: ${rec.chaveNfeOriginalRef}\n\n` +
+        `2. VALOR CONTESTÁVEL E EVIDÊNCIA:\n` +
+        `   • Valor: ${formatCurrency(rec.valorNotaBRL)}\n` +
+        `   • Trecho <infCpl>: "${rec.textoInfCplOriginal}"`;
     }
 
     doc.text(doc.splitTextToSize(corpo, 182), 14, 38);
@@ -330,60 +319,56 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Banner de Aviso Legal Obrigatório para Documentos Pré-Preenchidos */}
-      <div className="rounded-xl border border-amber-300 bg-amber-50/80 px-4 py-3 flex items-center gap-3 text-xs text-amber-950">
-        <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" />
+      <div className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 flex items-center gap-3 text-xs text-amber-950 dark:text-amber-200">
+        <AlertCircle className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />
         <span>
           <strong>Aviso Oficial:</strong> Dados preparados para emissão. A
           emissão fiscal/oficial é feita no sistema próprio (SEFAZ/SINIR).
-          Clique em qualquer número sublinhado na tabela abaixo para abrir a{' '}
-          <strong>Trilha de Auditoria (&lt;EvidenceNumber&gt;)</strong>.
+          Clique nos números sublinhados para abrir a memória de cálculo.
         </span>
       </div>
 
-      {/* Cards de Exportação: Laudo PDF c/ QR Code + SHA-256 & Planilha XLSX */}
+      {/* Cards de Exportação */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <Card className="lg:col-span-7 p-6 border-slate-200 shadow-none flex flex-col justify-between bg-white">
+        <Card className="lg:col-span-7 p-6 flex flex-col justify-between">
           <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
             <div className="space-y-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="emerald">
                   <QrCode className="h-3 w-3" />
-                  QR Code + Hash SHA-256 (crypto.subtle)
+                  QR Code + SHA-256
                 </Badge>
                 <Badge variant="slate">{parametros.gwpVersion}</Badge>
               </div>
-              <h3 className="text-base font-bold text-slate-900">
-                Laudo Oficial com Trilha de Auditoria (/laudos)
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Laudo Oficial com Trilha de Auditoria
               </h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Documento técnico PDF com resumo executivo, tabela de cargas,
-                metodologia (GHG Protocol Cat. 4/5/9 e FLW Standard), versão de
-                GWP, premissas e assinatura criptográfica SHA-256 verificável via
-                QR Code.
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                PDF executivo com metodologia GHG Protocol (Cat. 4/5/9), FLW
+                Standard, tabela de cargas e assinatura criptográfica SHA-256.
               </p>
               {sha256Hash && (
-                <div className="rounded-lg bg-slate-100 px-2.5 py-1.5 font-mono text-[10px] text-slate-600 break-all">
+                <div className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 font-mono text-[10px] text-slate-600 dark:text-slate-300 break-all">
                   SHA-256: {sha256Hash}
                 </div>
               )}
             </div>
 
             {qrDataUrl && (
-              <div className="shrink-0 rounded-xl border border-slate-200 p-2 bg-white text-center">
+              <div className="shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 p-2 bg-white text-center">
                 <img
                   src={qrDataUrl}
                   alt="QR Code SHA-256 do Laudo"
                   className="h-24 w-24 mx-auto"
                 />
-                <span className="text-[9px] font-mono text-slate-400 block mt-1">
+                <span className="text-[9px] font-mono text-slate-500 block mt-1">
                   Hash do Lote
                 </span>
               </div>
             )}
           </div>
 
-          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap gap-2.5">
+          <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2.5">
             <Button
               variant="primary"
               size="md"
@@ -394,48 +379,45 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <Download className="h-4 w-4" />
               {generatingPdf
                 ? 'Assinando SHA-256...'
-                : 'Baixar Laudo PDF Assinado (QR + SHA-256)'}
+                : 'Baixar Laudo PDF Assinado'}
             </Button>
 
-            <Button
-              variant="outline"
-              size="md"
-              onClick={onExportXLSX}
-            >
-              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+            <Button variant="outline" size="md" onClick={onExportXLSX}>
+              <FileSpreadsheet className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               Exportar Excel (.XLSX)
             </Button>
           </div>
         </Card>
 
-        {/* 3 Documentos Pré-Preenchidos (Termo Doação, MTR/CDF Compostagem, Contestação) */}
-        <Card className="lg:col-span-5 p-6 border-slate-200 shadow-none bg-white flex flex-col justify-between space-y-4">
+        {/* 3 Documentos Pré-Preenchidos */}
+        <Card className="lg:col-span-5 p-6 flex flex-col justify-between space-y-4">
           <div>
             <Badge variant="sage" className="mb-1.5">
-              Minutas Operacionais Prontas (Client-Side PDF)
+              Minutas Operacionais Prontas
             </Badge>
-            <h3 className="text-sm font-bold text-slate-900">
-              Documentos Pré-Preenchidos para Emissão Externa
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Documentos Pré-Preenchidos
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Dados preparados para emissão. A emissão fiscal/oficial é feita no
-              sistema próprio (SEFAZ/SINIR).
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Gerados no navegador com base nos documentos auditados.
             </p>
           </div>
 
           <div className="space-y-2">
             <button
+              type="button"
+              disabled={records.length === 0}
               onClick={() => gerarDocumentoPrePreenchidoPdf('DOACAO')}
-              className="w-full rounded-xl border border-slate-200 hover:border-slate-900 bg-slate-50/70 hover:bg-white p-3 text-left transition-all flex items-center justify-between gap-3"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-600 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 p-3 text-left transition-colors flex items-center justify-between gap-3 disabled:opacity-50 cursor-pointer"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <HeartHandshake className="h-4 w-4 text-emerald-700 shrink-0" />
+                <HeartHandshake className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-xs font-bold text-slate-900 block">
-                    1. Termo de Doação + Dados NF-e Doação (CFOP 5910)
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 block">
+                    1. Termo de Doação + NF-e (CFOP 5910)
                   </span>
-                  <span className="text-[11px] text-slate-500 block truncate">
-                    Lei 14.016/2020 • Banco de Alimentos • Isenção ICMS
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                    Lei 14.016/2020 • Banco de Alimentos
                   </span>
                 </div>
               </div>
@@ -443,17 +425,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </button>
 
             <button
+              type="button"
+              disabled={records.length === 0}
               onClick={() => gerarDocumentoPrePreenchidoPdf('MTR_COMPOSTAGEM')}
-              className="w-full rounded-xl border border-slate-200 hover:border-slate-900 bg-slate-50/70 hover:bg-white p-3 text-left transition-all flex items-center justify-between gap-3"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-600 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 p-3 text-left transition-colors flex items-center justify-between gap-3 disabled:opacity-50 cursor-pointer"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Sprout className="h-4 w-4 text-amber-600 shrink-0" />
+                <Sprout className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-xs font-bold text-slate-900 block">
-                    2. Dados do MTR / CDF para Compostagem (SINIR)
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 block">
+                    2. Dados do MTR / CDF (SINIR)
                   </span>
-                  <span className="text-[11px] text-slate-500 block truncate">
-                    Código IBAMA 20 01 08 • Classe II A • Abate 85% CH4
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                    IBAMA 20 01 08 • Classe II A
                   </span>
                 </div>
               </div>
@@ -461,17 +445,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </button>
 
             <button
+              type="button"
+              disabled={records.length === 0}
               onClick={() => gerarDocumentoPrePreenchidoPdf('CONTESTACAO')}
-              className="w-full rounded-xl border border-slate-200 hover:border-slate-900 bg-slate-50/70 hover:bg-white p-3 text-left transition-all flex items-center justify-between gap-3"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-600 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 p-3 text-left transition-colors flex items-center justify-between gap-3 disabled:opacity-50 cursor-pointer"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <ShieldAlert className="h-4 w-4 text-crimson-600 shrink-0" />
+                <ShieldAlert className="h-4 w-4 text-crimson-600 dark:text-red-400 shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-xs font-bold text-slate-900 block">
-                    3. Notificação Técnica de Contestação Fiscal
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 block">
+                    3. Notificação de Contestação Fiscal
                   </span>
-                  <span className="text-[11px] text-slate-500 block truncate">
-                    Evidências XPath e divergência de preço/quantidade
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                    Evidências XPath e divergências
                   </span>
                 </div>
               </div>
@@ -481,207 +467,185 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </Card>
       </div>
 
-      {/* Tabela Interativa do Laudo com <EvidenceNumber> em todos os números relevantes */}
-      <Card className="p-6 border-slate-200/70 shadow-none bg-white space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+      {/* Tabela Trilha de Auditoria */}
+      <Card className="p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
-              Trilha de Auditoria Linha a Linha (Clique em qualquer número para
-              abrir a memória de cálculo)
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Trilha de Auditoria Linha a Linha
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              CNPJ {HEADQUARTERS_PLANT.cnpj} • {HEADQUARTERS_PLANT.nome}
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Clique em qualquer número sublinhado para abrir a memória de
+              cálculo.
             </p>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
             <ShieldCheck className="h-4 w-4" />
-            GHG Protocol Cat. 4/5/9 • FLW Standard • {parametros.gwpVersion}
+            GHG Protocol • FLW Standard • {parametros.gwpVersion}
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500">
-                <th className="py-2.5 pr-4">NF Dev ↔ Venda</th>
-                <th className="py-2.5 px-3">Cliente (Código Cliente)</th>
-                <th className="py-2.5 px-3">Perecível (Cód. Item / NCM)</th>
-                <th className="py-2.5 px-3 text-right">Peso Devolvido (kg)</th>
-                <th className="py-2.5 px-3 text-right">
-                  Alimento + Aterro (kgCO2e)
-                </th>
-                <th className="py-2.5 px-3 text-right">Frete Morto (kgCO2e)</th>
-                <th className="py-2.5 px-3 text-right">Prejuízo (R$)</th>
-                <th className="py-2.5 pl-3 text-right">Total CO2e</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {records.slice(0, 8).map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 pr-4 font-mono">
-                    <span className="font-semibold text-slate-900 block">
-                      Dev #{r.numeroDoc}
-                    </span>
-                    <span className="text-[10px] text-emerald-700">
-                      ↳ Ref #{r.numeroNfeVendaOriginal}
-                    </span>
-                  </td>
-
-                  <td className="py-3 px-3 font-medium text-slate-900">
-                    {r.emitenteRazaoSocial}
-                    <span className="block font-mono text-[10px] text-slate-400">
-                      {r.codigoCliente} • {r.origemCidadeUf}
-                    </span>
-                  </td>
-
-                  <td className="py-3 px-3 text-slate-700">
-                    {r.insumoDescricao}
-                    <span className="block font-mono text-[10px] text-slate-400">
-                      {r.itemCode} • NCM {r.ncmCodigo}
-                    </span>
-                  </td>
-
-                  {/* Peso clicável com EvidenceNumber */}
-                  <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900">
-                    <EvidenceNumber
-                      value={`${formatInteger(r.pesoKg)} kg`}
-                      trace={{
-                        titulo: `Peso Devolvido Auditado — NF Dev Nº ${r.numeroDoc}`,
-                        valorFormatado: `${formatInteger(r.pesoKg)} kg`,
-                        unidade: `(${r.taxaDevNotaPct}% do lote original)`,
-                        formula: `PesoDevolvidoKg = NormalizarUnidade(<qCom>, <uCom>, PesoL_Volume) = ${r.pesoKg} kg`,
-                        fatoresUsados: [
-                          {
-                            nome: 'Status de Extração do Peso',
-                            valor: r.statusPeso,
-                            fonte: 'Parser XML SEFAZ + Sanitização IA <infCpl>',
-                          },
-                          {
-                            nome: 'Taxa de Devolução na Nota',
-                            valor: `${r.taxaDevNotaPct}%`,
-                            fonte: `Cruzamento c/ NF Venda Nº ${r.numeroNfeVendaOriginal}`,
-                          },
-                        ],
-                        chaveAcesso44: r.chaveAcesso,
-                        refNFe44: r.chaveNfeOriginalRef,
-                        trechoInfCpl: r.textoInfCplOriginal,
-                      }}
-                    />
-                  </td>
-
-                  {/* Alimento + Aterro clicável */}
-                  <td className="py-3 px-3 text-right font-mono text-slate-700">
-                    <EvidenceNumber
-                      value={`${formatNumber(r.co2eAlimentoAterroKg, 1)} kg`}
-                      trace={{
-                        titulo: `Pegada Agrícola + Metano em Aterro — ${r.insumoDescricao}`,
-                        valorFormatado: `${formatNumber(r.co2eAlimentoAterroKg, 1)} kg CO2e`,
-                        formula: `CO2e_Alimento_Aterro = PesoKg (${r.pesoKg}) × [FatorProducao_NCM + FatorMetano_IPCC (${parametros.fatorMetanoAterroKgCo2ePorKg.valor})]`,
-                        fatoresUsados: [
-                          {
-                            nome: `Fator NCM ${r.ncmCodigo}`,
-                            valor: `${r.fatorUsadoValor} ${r.fatorUsadoUnidade}`,
-                            fonte: r.fatorFonteCientifica,
-                          },
-                          {
-                            nome: 'Fator Metano Aterro (Cat. 5)',
-                            valor: `${parametros.fatorMetanoAterroKgCo2ePorKg.valor} kgCO2e/kg`,
-                            fonte: parametros.fatorMetanoAterroKgCo2ePorKg.fonte,
-                          },
-                        ],
-                        chaveAcesso44: r.chaveAcesso,
-                        refNFe44: r.chaveNfeOriginalRef,
-                        trechoInfCpl: r.textoInfCplOriginal,
-                        faixaIncerteza: {
-                          minFormatado: `${formatNumber(r.co2eAlimentoAterroKg * 0.88, 1)} kg`,
-                          maxFormatado: `${formatNumber(r.co2eAlimentoAterroKg * 1.16, 1)} kg`,
-                          notaMetodologica: `Incerteza combinada (FAO + ${parametros.gwpVersion}).`,
-                        },
-                      }}
-                    />
-                  </td>
-
-                  {/* Frete Morto clicável */}
-                  <td className="py-3 px-3 text-right font-mono text-slate-700">
-                    <EvidenceNumber
-                      value={`${formatNumber(r.co2eFreteMortoKg, 1)} kg`}
-                      trace={{
-                        titulo: `Emissão de Frete Morto (Ida e Volta) — ${r.origemCidadeUf}`,
-                        valorFormatado: `${formatNumber(r.co2eFreteMortoKg, 1)} kg CO2e`,
-                        formula: `CO2e_FreteMorto = (PesoKg / 1000) × (DistânciaKm ${r.distanciaKm} × 2) × FatorDieselRefrigerado (${parametros.dieselRefrigeradoKgCo2ePorTkm.valor} kgCO2e/t.km)`,
-                        fatoresUsados: [
-                          {
-                            nome: 'Distância Viária Cache (OSRM)',
-                            valor: `${r.distanciaKm} km (x2 ida/volta)`,
-                            fonte: `route_distance_cache (IBGE ${r.origemIbge} ↔ ${r.destinoIbge})`,
-                          },
-                          {
-                            nome: 'Fator Caminhão Refrigerado',
-                            valor: `${parametros.dieselRefrigeradoKgCo2ePorTkm.valor} kgCO2e/t.km`,
-                            fonte: parametros.dieselRefrigeradoKgCo2ePorTkm.fonte,
-                          },
-                        ],
-                        chaveAcesso44: r.chaveAcesso,
-                        trechoInfCpl: r.textoInfCplOriginal,
-                      }}
-                    />
-                  </td>
-
-                  {/* Prejuízo R$ clicável */}
-                  <td className="py-3 px-3 text-right font-mono text-crimson-600 font-semibold">
-                    <EvidenceNumber
-                      value={formatCurrency(r.valorNotaBRL)}
-                      trace={{
-                        titulo: `Prejuízo Contábil Apurado — NF Dev Nº ${r.numeroDoc}`,
-                        valorFormatado: formatCurrency(r.valorNotaBRL),
-                        formula: `PrejuízoBRL = <vProd> (${formatCurrency(r.valorNotaBRL)}) creditado na NF-e finNFe=4 (CFOP ${r.cfop})`,
-                        fatoresUsados: [
-                          {
-                            nome: 'Documento Fiscal de Origem',
-                            valor: `NF-e Dev Nº ${r.numeroDoc} (CFOP ${r.cfop})`,
-                            fonte: 'XML Autorizado SEFAZ (cStat = 100)',
-                          },
-                        ],
-                        chaveAcesso44: r.chaveAcesso,
-                        refNFe44: r.chaveNfeOriginalRef,
-                        trechoInfCpl: r.textoInfCplOriginal,
-                      }}
-                    />
-                  </td>
-
-                  {/* Total CO2e clicável */}
-                  <td className="py-3 pl-3 text-right font-mono font-bold text-emerald-800">
-                    <EvidenceNumber
-                      value={`${formatNumber(r.co2eEmitidoKg, 1)} kg`}
-                      trace={{
-                        titulo: `Impacto Climático Total da Quebra — NF Nº ${r.numeroDoc}`,
-                        valorFormatado: `${formatNumber(r.co2eEmitidoKg, 1)} kg CO2e`,
-                        formula: `TotalCo2eKg = Alimento_Aterro (${formatNumber(r.co2eAlimentoAterroKg, 1)}) + FreteMorto (${formatNumber(r.co2eFreteMortoKg, 1)}) = ${formatNumber(r.co2eEmitidoKg, 1)} kg CO2e`,
-                        fatoresUsados: [
-                          {
-                            nome: 'Metodologia Integrada',
-                            valor: 'GHG Protocol Cat. 4/5/9 + FLW Standard',
-                            fonte: parametros.gwpVersion,
-                          },
-                        ],
-                        chaveAcesso44: r.chaveAcesso,
-                        refNFe44: r.chaveNfeOriginalRef,
-                        trechoInfCpl: r.textoInfCplOriginal,
-                        faixaIncerteza: {
-                          minFormatado: `${formatNumber(r.co2eEmitidoKg * 0.88, 1)} kg`,
-                          maxFormatado: `${formatNumber(r.co2eEmitidoKg * 1.16, 1)} kg`,
-                          notaMetodologica:
-                            'Faixa calculada a partir das incertezas de fatores agrícolas e metano.',
-                        },
-                      }}
-                    />
-                  </td>
+        {records.length === 0 ? (
+          <StatePanel
+            variant="empty"
+            title="Nenhum documento auditado disponível para o laudo"
+            description="Importe XMLs ou alterne para o modo Mock para visualizar a trilha linha a linha."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <th className="py-2.5 pr-4">NF Dev ↔ Venda</th>
+                  <th className="py-2.5 px-3">Cliente</th>
+                  <th className="py-2.5 px-3">Perecível / NCM</th>
+                  <th className="py-2.5 px-3 text-right">Peso (kg)</th>
+                  <th className="py-2.5 px-3 text-right">Alimento+CH4</th>
+                  <th className="py-2.5 px-3 text-right">Frete Morto</th>
+                  <th className="py-2.5 px-3 text-right">Prejuízo (R$)</th>
+                  <th className="py-2.5 pl-3 text-right">Total CO2e</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {records.slice(0, 12).map((r) => (
+                  <tr
+                    key={r.id}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                  >
+                    <td className="py-3 pr-4 font-mono">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100 block">
+                        Dev #{r.numeroDoc}
+                      </span>
+                      <span className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                        ↳ Ref #{r.numeroNfeVendaOriginal}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-3 font-medium text-slate-900 dark:text-slate-100">
+                      {r.emitenteRazaoSocial}
+                      <span className="block font-mono text-[10px] text-slate-400">
+                        {r.codigoCliente} • {r.origemCidadeUf}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-3 text-slate-700 dark:text-slate-300">
+                      {r.insumoDescricao}
+                      <span className="block font-mono text-[10px] text-slate-400">
+                        {r.itemCode} • NCM {r.ncmCodigo}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900 dark:text-slate-100">
+                      <EvidenceNumber
+                        value={`${formatInteger(r.pesoKg)} kg`}
+                        trace={{
+                          titulo: `Peso Devolvido — NF Dev Nº ${r.numeroDoc}`,
+                          valorFormatado: `${formatInteger(r.pesoKg)} kg`,
+                          unidade: `(${r.taxaDevNotaPct}% do lote)`,
+                          formula: `PesoDevolvidoKg = NormalizarUnidade(<qCom>, <uCom>, PesoL) = ${r.pesoKg} kg`,
+                          fatoresUsados: [
+                            {
+                              nome: 'Extração do Peso',
+                              valor: r.statusPeso,
+                              fonte: 'Parser XML SEFAZ + <infCpl>',
+                            },
+                          ],
+                          chaveAcesso44: r.chaveAcesso,
+                          refNFe44: r.chaveNfeOriginalRef,
+                          trechoInfCpl: r.textoInfCplOriginal,
+                        }}
+                      />
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
+                      <EvidenceNumber
+                        value={`${formatNumber(r.co2eAlimentoAterroKg, 1)} kg`}
+                        trace={{
+                          titulo: `Alimento + Aterro — ${r.insumoDescricao}`,
+                          valorFormatado: `${formatNumber(r.co2eAlimentoAterroKg, 1)} kg CO2e`,
+                          formula: `CO2e_Alimento_Aterro = PesoKg (${r.pesoKg}) × [FatorProducao + FatorMetano (${parametros.fatorMetanoAterroKgCo2ePorKg.valor})]`,
+                          fatoresUsados: [
+                            {
+                              nome: `Fator NCM ${r.ncmCodigo}`,
+                              valor: `${r.fatorUsadoValor} ${r.fatorUsadoUnidade}`,
+                              fonte: r.fatorFonteCientifica,
+                            },
+                          ],
+                          chaveAcesso44: r.chaveAcesso,
+                          refNFe44: r.chaveNfeOriginalRef,
+                          trechoInfCpl: r.textoInfCplOriginal,
+                        }}
+                      />
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
+                      <EvidenceNumber
+                        value={`${formatNumber(r.co2eFreteMortoKg, 1)} kg`}
+                        trace={{
+                          titulo: `Frete Morto — ${r.origemCidadeUf}`,
+                          valorFormatado: `${formatNumber(r.co2eFreteMortoKg, 1)} kg CO2e`,
+                          formula: `CO2e_FreteMorto = (PesoKg / 1000) × (${r.distanciaKm} km × 2) × ${parametros.dieselRefrigeradoKgCo2ePorTkm.valor} kg/t.km`,
+                          fatoresUsados: [
+                            {
+                              nome: 'Distância Viária (OSRM)',
+                              valor: `${r.distanciaKm} km`,
+                              fonte: 'route_distance_cache',
+                            },
+                          ],
+                          chaveAcesso44: r.chaveAcesso,
+                          trechoInfCpl: r.textoInfCplOriginal,
+                        }}
+                      />
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono text-crimson-600 dark:text-red-400 font-semibold">
+                      <EvidenceNumber
+                        value={formatCurrency(r.valorNotaBRL)}
+                        trace={{
+                          titulo: `Prejuízo Contábil — NF Dev Nº ${r.numeroDoc}`,
+                          valorFormatado: formatCurrency(r.valorNotaBRL),
+                          formula: `PrejuízoBRL = <vProd> (${formatCurrency(r.valorNotaBRL)})`,
+                          fatoresUsados: [
+                            {
+                              nome: 'Documento Fiscal',
+                              valor: `NF-e Dev Nº ${r.numeroDoc} (CFOP ${r.cfop})`,
+                              fonte: 'SEFAZ (cStat = 100)',
+                            },
+                          ],
+                          chaveAcesso44: r.chaveAcesso,
+                          refNFe44: r.chaveNfeOriginalRef,
+                          trechoInfCpl: r.textoInfCplOriginal,
+                        }}
+                      />
+                    </td>
+
+                    <td className="py-3 pl-3 text-right font-mono font-bold text-emerald-800 dark:text-emerald-400">
+                      <EvidenceNumber
+                        value={`${formatNumber(r.co2eEmitidoKg, 1)} kg`}
+                        trace={{
+                          titulo: `Impacto Climático Total — NF Nº ${r.numeroDoc}`,
+                          valorFormatado: `${formatNumber(r.co2eEmitidoKg, 1)} kg CO2e`,
+                          formula: `TotalCo2eKg = ${formatNumber(r.co2eAlimentoAterroKg, 1)} + ${formatNumber(r.co2eFreteMortoKg, 1)} = ${formatNumber(r.co2eEmitidoKg, 1)} kg CO2e`,
+                          fatoresUsados: [
+                            {
+                              nome: 'Metodologia',
+                              valor: 'GHG Protocol + FLW Standard',
+                              fonte: parametros.gwpVersion,
+                            },
+                          ],
+                          chaveAcesso44: r.chaveAcesso,
+                          refNFe44: r.chaveNfeOriginalRef,
+                          trechoInfCpl: r.textoInfCplOriginal,
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

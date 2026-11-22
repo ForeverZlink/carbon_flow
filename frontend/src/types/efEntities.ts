@@ -34,7 +34,9 @@ export type AuditDiscrepancyFlag =
   | 'UnitMismatchNormalized'
   | 'CfopIncoherent'
   | 'LateReturnWindow'
-  | 'MissingCteEvidence';
+  | 'MissingCteEvidence'
+  | 'OrphanItem'
+  | 'BranchDifferent';
 
 export type DisposalDestination =
   | 'Landfill'
@@ -148,7 +150,7 @@ export interface AuditItemEntityDto {
   originalSaleItemId?: string;
   originalSaleItem?: NfeItemEntityDto;
   returnItemId: string;
-  returnItem: NfeItemEntityDto;
+  returnItem?: NfeItemEntityDto;
   returnNfeNumber: number;
   returnNfeAccessKey: string;
 

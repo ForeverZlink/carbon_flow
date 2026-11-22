@@ -16,18 +16,36 @@ import { formatCurrency, formatInteger, formatNumber } from '@/lib/utils';
 interface KpiSummaryProps {
   kpis: KpiSummaryData;
   activeSimulationsCount: number;
+  loading?: boolean;
   onOpenIntegrityAudit?: () => void;
 }
 
 export const KpiSummary: React.FC<KpiSummaryProps> = ({
   kpis,
+  loading = false,
   onOpenIntegrityAudit,
 }) => {
   const parametros = obterParametrosSincrono();
 
+  if (loading) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        {[1, 2, 3, 4].map((idx) => (
+          <Card key={idx} className="p-5 space-y-4 animate-pulse">
+            <div className="h-3.5 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="h-8 w-36 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 h-3 w-full rounded bg-slate-100 dark:bg-slate-800/70" />
+          </Card>
+        ))}
+      </div>
+    );
+  }
+
   const incorridaTon =
     kpis.emissaoIncorridaEvitavelTon ??
-    Number((kpis.pegadaLogisticaTon + kpis.intensidadeComprasTon * 0.32).toFixed(1));
+    Number(
+      (kpis.pegadaLogisticaTon + kpis.intensidadeComprasTon * 0.32).toFixed(1)
+    );
   const incorridaRange: [number, number] = kpis.emissaoIncorridaRangeTon ?? [
     Number((incorridaTon * 0.88).toFixed(1)),
     Number((incorridaTon * 1.15).toFixed(1)),
@@ -41,26 +59,27 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
     Number((embutidaTon * 1.18).toFixed(1)),
   ];
 
-  const semLastroBrl = kpis.valorDevolvidoSemLastroBrl ?? 341280.5;
-  const semLastroCount = kpis.devolucoesSemLastroCount ?? 26;
+  const semLastroBrl = kpis.valorDevolvidoSemLastroBrl ?? 0;
+  const semLastroCount = kpis.devolucoesSemLastroCount ?? 0;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-      {/* 1. Primeiro KPI sempre em R$: Prejuízo Total (TotalFinancialLossBrl) */}
-      <Card className="p-5 border-slate-200/70 shadow-none flex flex-col justify-between bg-white">
+      {/* 1. Prejuízo Total */}
+      <Card className="p-5 flex flex-col justify-between">
         <div>
-          <div className="flex items-center justify-between text-slate-400 mb-2.5">
-            <span className="text-xs font-medium text-slate-500">
-              1. Prejuízo Total (Mercadoria + Frete Morto)
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Prejuízo Total
             </span>
-            <DollarSign className="h-4 w-4 text-crimson-600" />
+            <DollarSign className="h-4 w-4 text-crimson-600 dark:text-red-400" />
           </div>
           <div className="flex items-baseline gap-2">
             <EvidenceNumber
-              className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 font-mono"
+              className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-mono"
               value={formatCurrency(kpis.prejuizoTotalBRL)}
               trace={{
-                titulo: 'Prejuízo Financeiro Total Consolidado (/api/v1/dashboard/kpis)',
+                titulo:
+                  'Prejuízo Financeiro Total Consolidado (/api/v1/dashboard/kpis)',
                 valorFormatado: formatCurrency(kpis.prejuizoTotalBRL),
                 formula:
                   'TotalFinancialLossBrl = Σ(AuditItem.ReturnedTotalValue) + Σ(Cte57.VTPrest_FreteMorto)',
@@ -71,73 +90,77 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
                     fonte: parametros.custoKmFreteMortoBrlPorTon.fonte,
                   },
                   {
-                    nome: 'Notas de Devolução Cruzadas',
-                    valor: `${kpis.totalCteCount} documentos finNFe=4`,
+                    nome: 'Documentos Auditados',
+                    valor: `${kpis.totalNfeCount} NF-es • ${kpis.totalCteCount} CT-es`,
                     fonte: 'audit_documents (Active = true)',
                   },
                 ],
-                chaveAcesso44:
-                  '35260348921094000172550010001184201412098318',
-                trechoInfCpl:
-                  'DEVOLUCAO PARCIAL REF NF 118420 - 320 KG MORANGO RECUSADOS POR ATRASO DE 4H20 NA FILA DA DOCA.',
               }}
             />
           </div>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>
             {formatInteger(kpis.toneladasAlimentoPerdido * 1000)} kg (
             {formatNumber(kpis.taxaDevolucaoMediaPct, 1)}% Dev)
           </span>
           {kpis.economiaFreteBRL > 0 && (
-            <span className="font-mono font-semibold text-emerald-700">
-              +{formatCurrency(kpis.economiaFreteBRL)} salvos
+            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+              +{formatCurrency(kpis.economiaFreteBRL)}
             </span>
           )}
         </div>
       </Card>
 
-      {/* 2. R$ Devolvido sem Lastro (Link direto para /auditoria) */}
+      {/* 2. R$ Devolvido sem Lastro */}
       <Card
         onClick={onOpenIntegrityAudit}
-        className="p-5 border-crimson-200/80 bg-crimson-50/25 hover:bg-crimson-50/50 transition-colors cursor-pointer shadow-none flex flex-col justify-between"
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenIntegrityAudit?.();
+          }
+        }}
+        className="p-5 border-crimson-200/80 dark:border-red-900/50 bg-crimson-50/25 dark:bg-red-950/20 hover:bg-crimson-50/50 dark:hover:bg-red-950/35 transition-colors cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/40"
       >
         <div>
-          <div className="flex items-center justify-between text-crimson-800 mb-2.5">
+          <div className="flex items-center justify-between text-crimson-800 dark:text-red-300 mb-3">
             <span className="text-xs font-semibold">
-              2. R$ Devolvido sem Lastro Fiscal
+              Devolvido sem Lastro
             </span>
-            <ShieldAlert className="h-4 w-4 text-crimson-600" />
+            <ShieldAlert className="h-4 w-4 text-crimson-600 dark:text-red-400" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-bold tracking-tight text-crimson-700 font-mono">
+            <span className="text-2xl font-bold tracking-tight text-crimson-700 dark:text-red-400 font-mono">
               {formatCurrency(semLastroBrl)}
             </span>
           </div>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-crimson-200/60 flex items-center justify-between text-xs text-crimson-900">
-          <span>{semLastroCount} devoluções c/ falha Crítica/Alta</span>
-          <span className="inline-flex items-center gap-0.5 font-semibold text-crimson-700">
-            Auditar Cadeia
+        <div className="mt-4 pt-3 border-t border-crimson-200/60 dark:border-red-900/40 flex items-center justify-between text-xs text-crimson-900 dark:text-red-200">
+          <span>{semLastroCount} falha(s) Crítica/Alta</span>
+          <span className="inline-flex items-center gap-0.5 font-semibold text-crimson-700 dark:text-red-300">
+            Auditar
             <ArrowUpRight className="h-3.5 w-3.5" />
           </span>
         </div>
       </Card>
 
-      {/* 3. Emissão Incorrida Evitável (TotalDeadFreightCo2eKg + TotalDisposalCo2eKg) */}
-      <Card className="p-5 border-slate-200/70 shadow-none flex flex-col justify-between bg-white">
+      {/* 3. Emissão Incorrida Evitável */}
+      <Card className="p-5 flex flex-col justify-between">
         <div>
-          <div className="flex items-center justify-between text-slate-400 mb-2.5">
-            <span className="text-xs font-medium text-slate-600">
-              3. Emissão Incorrida Evitável (Frete + Metano)
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Emissão Evitável (Frete + CH4)
             </span>
-            <Flame className="h-4 w-4 text-amber-600" />
+            <Flame className="h-4 w-4 text-amber-600 dark:text-amber-400" />
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-baseline gap-1.5">
             <EvidenceNumber
-              className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 font-mono"
+              className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-mono"
               value={formatNumber(incorridaTon, 1)}
               trace={{
                 titulo:
@@ -164,36 +187,38 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
                 },
               }}
             />
-            <span className="text-xs font-medium text-slate-500">tCO2e</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              tCO2e
+            </span>
           </div>
-          <div className="mt-1 text-[11px] font-mono text-slate-400">
-            Faixa mín–máx: {formatNumber(incorridaRange[0], 1)} –{' '}
-            {formatNumber(incorridaRange[1], 1)} tCO2e
+          <div className="mt-1 text-[11px] font-mono text-slate-400 dark:text-slate-500">
+            Faixa: {formatNumber(incorridaRange[0], 1)} –{' '}
+            {formatNumber(incorridaRange[1], 1)} t
           </div>
         </div>
 
-        <div className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500">
+        <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
           DeadFreight (<code className="font-mono">cte_57</code>) + Disposal (
-          <code className="font-mono">CH4 aterro</code>)
+          <code className="font-mono">CH4</code>)
         </div>
       </Card>
 
-      {/* 4. Emissão Embutida Desperdiçada (TotalEmbeddedFoodCo2eKg — Contrafactual à parte) */}
-      <Card className="p-5 border-emerald-200/80 bg-emerald-50/30 shadow-none flex flex-col justify-between">
+      {/* 4. Emissão Embutida Desperdiçada */}
+      <Card className="p-5 border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/25 flex flex-col justify-between">
         <div>
-          <div className="flex items-center justify-between text-emerald-900 mb-2.5">
+          <div className="flex items-center justify-between text-emerald-900 dark:text-emerald-200 mb-3">
             <span
               className="text-xs font-medium inline-flex items-center gap-1"
               title="Contrafactual: A emissão agrícola já ocorreu na fazenda; redirecionar ou doar o alimento preserva sua função nutricional e evita produção redundante."
             >
-              4. Emissão Embutida Desperdiçada
-              <Info className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+              Emissão Embutida (Produção)
+              <Info className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
             </span>
-            <Sprout className="h-4 w-4 text-emerald-700" />
+            <Sprout className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-baseline gap-1.5">
             <EvidenceNumber
-              className="text-2xl sm:text-3xl font-bold tracking-tight text-emerald-900 font-mono"
+              className="text-2xl font-bold tracking-tight text-emerald-900 dark:text-emerald-200 font-mono"
               value={formatNumber(embutidaTon, 1)}
               trace={{
                 titulo:
@@ -214,16 +239,18 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
                 },
               }}
             />
-            <span className="text-xs font-medium text-emerald-800">tCO2e</span>
+            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
+              tCO2e
+            </span>
           </div>
-          <div className="mt-1 text-[11px] font-mono text-emerald-700/80">
-            Faixa mín–máx: {formatNumber(embutidaRange[0], 1)} –{' '}
-            {formatNumber(embutidaRange[1], 1)} tCO2e
+          <div className="mt-1 text-[11px] font-mono text-emerald-700/80 dark:text-emerald-400/80">
+            Faixa: {formatNumber(embutidaRange[0], 1)} –{' '}
+            {formatNumber(embutidaRange[1], 1)} t
           </div>
         </div>
 
-        <div className="mt-3 pt-2.5 border-t border-emerald-200/60 text-[11px] text-emerald-900 leading-snug">
-          Contrafactual: emissão já ocorreu; escoar preserva a função do alimento
+        <div className="mt-3 pt-2.5 border-t border-emerald-200/60 dark:border-emerald-900/50 text-[11px] text-emerald-900 dark:text-emerald-300/90 leading-snug">
+          Contrafactual: escoar preserva o alimento
         </div>
       </Card>
     </div>

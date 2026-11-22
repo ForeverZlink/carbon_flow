@@ -8,6 +8,11 @@
     --foreground: 15 23 42;
   }
 
+  .dark {
+    --background: 2 6 23;
+    --foreground: 241 245 249;
+  }
+
   body {
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
@@ -19,11 +24,21 @@
   background-color: #F1F5F9 !important;
 }
 
+.dark .leaflet-container {
+  background-color: #0F172A !important;
+}
+
 .leaflet-popup-content-wrapper {
   border-radius: 12px !important;
   box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.08) !important;
   border: 1px solid rgba(226, 232, 240, 0.9) !important;
   padding: 0 !important;
+}
+
+.dark .leaflet-popup-content-wrapper {
+  background-color: #0F172A !important;
+  color: #F1F5F9 !important;
+  border-color: #334155 !important;
 }
 
 .leaflet-popup-content {
@@ -33,6 +48,10 @@
 
 .leaflet-popup-tip {
   background: white !important;
+}
+
+.dark .leaflet-popup-tip {
+  background: #0F172A !important;
 }
 
 /* Animated SVG Route Dash */
@@ -66,12 +85,23 @@
   background: #F8FAFC;
 }
 
+.dark ::-webkit-scrollbar-track {
+  background: #0F172A;
+}
+
 ::-webkit-scrollbar-thumb {
   background: #CBD5E1;
   border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
 }
 
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

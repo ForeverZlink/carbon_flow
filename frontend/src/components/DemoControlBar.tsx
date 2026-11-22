@@ -8,12 +8,15 @@ import {
   Clock,
   CheckCircle2,
   X,
-  Truck,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui/primitives';
 import {
   carbonEventBus,
   DemoRecusaEventDetail,
+  formatApiErrorMessage,
+  getApiSourceMode,
   injetarDevolucaoSuspeita,
   NOTAS_SAIDA_MOCK,
   registrarRecusaDoca,
@@ -28,19 +31,21 @@ interface DemoControlBarProps {
   ) => void;
   onInjectedSuspiciousDevolucao: (dev: Devolucao) => void;
   onOpenTriageForIncident: (incident: RefusedLoadIncident) => void;
+  onNotifyError?: (message: string) => void;
 }
 
 export const DemoControlBar: React.FC<DemoControlBarProps> = ({
   onSimulatedRecusa,
   onInjectedSuspiciousDevolucao,
   onOpenTriageForIncident,
+  onNotifyError,
 }) => {
+  const [expanded, setExpanded] = useState(false);
   const [simulatingRecusa, setSimulatingRecusa] = useState(false);
   const [injectingDevolucao, setInjectingDevolucao] = useState(false);
   const [driverPhoneDetail, setDriverPhoneDetail] =
     useState<DemoRecusaEventDetail | null>(null);
 
-  // Escuta qualquer evento DEMO_RECUSA_DOCA emitido pelo formulário ou pelo botão flutuante
   useEffect(() => {
     const onRecusaEvent = (evt: Event) => {
       const custom = evt as CustomEvent<DemoRecusaEventDetail>;
@@ -69,7 +74,7 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
             xProd: 'Morango Fresco Bandeja 250g (Caixa 12 un)',
             ncm: '0810.10.00',
             qtdEnviadaKg: 800,
-            qtdKg: 126, // 42 caixas de 3 kg
+            qtdKg: 126,
             valorUnitBrl: 16.5,
           },
         ],
@@ -86,6 +91,10 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
 
       onSimulatedRecusa(detail, detail.incident);
       setDriverPhoneDetail(detail);
+    } catch (err) {
+      onNotifyError?.(
+        `Falha ao simular recusa (${getApiSourceMode()}): ${formatApiErrorMessage(err)}`
+      );
     } finally {
       setSimulatingRecusa(false);
     }
@@ -102,7 +111,6 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
     }
   };
 
-  // Atalho de teclado Ctrl+Shift+D
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'd') {
@@ -116,69 +124,96 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
 
   return (
     <>
-      {/* Barra Flutuante do Modo Demo (Canto Inferior Direito) */}
-      <div className="fixed bottom-5 right-5 z-[750] flex flex-wrap items-center gap-2 rounded-2xl border-2 border-slate-900 bg-white/95 backdrop-blur-md p-2 shadow-elevated">
-        <div className="px-2.5 py-1 flex items-center gap-1.5 border-r border-slate-200">
+      {/* Barra Flutuante Recolhível do Modo Demo (<= 2 cliques, sem bloquear conteúdo) */}
+      <div className="fixed bottom-4 right-4 z-[750] flex flex-col items-end gap-2">
+        <AnimatePresence>
+          {expanded && (
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ duration: 0.15 }}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-2.5 shadow-elevated flex flex-col gap-2 w-60"
+            >
+              <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-100 dark:border-slate-800">
+                <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400">
+                  Ações de Demonstração
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Ctrl+Shift+D
+                </span>
+              </div>
+
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={simulatingRecusa}
+                onClick={() => void triggerDemoRecusaDoca()}
+                className="w-full justify-start text-xs"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                {simulatingRecusa
+                  ? 'Transmitindo Evento...'
+                  : 'Simular recusa na doca'}
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={injectingDevolucao}
+                onClick={() => void triggerInjectSuspicious()}
+                className="w-full justify-start text-xs"
+              >
+                <ShieldAlert className="h-3.5 w-3.5 text-crimson-600 dark:text-red-400" />
+                {injectingDevolucao
+                  ? 'Injetando...'
+                  : 'Injetar devolução suspeita'}
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="inline-flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3.5 h-9 shadow-elevated text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+        >
           <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="font-mono text-[11px] font-bold text-slate-900">
-            MODO DEMO
-          </span>
-          <span className="hidden sm:inline font-mono text-[10px] text-slate-400">
-            (Ctrl+Shift+D)
-          </span>
-        </div>
-
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={simulatingRecusa}
-          onClick={() => void triggerDemoRecusaDoca()}
-          className="h-8 text-xs"
-        >
-          <Zap className="h-3.5 w-3.5" />
-          {simulatingRecusa
-            ? 'Transmitindo Evento...'
-            : 'Simular recusa na doca'}
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={injectingDevolucao}
-          onClick={() => void triggerInjectSuspicious()}
-          className="h-8 text-xs border-slate-900 text-slate-900 hover:bg-slate-100"
-        >
-          <ShieldAlert className="h-3.5 w-3.5 text-crimson-600" />
-          {injectingDevolucao ? 'Injetando...' : 'Injetar devolução suspeita'}
-        </Button>
+          <span className="font-mono text-[11px] font-semibold">Demo</span>
+          {expanded ? (
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          ) : (
+            <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+          )}
+        </button>
       </div>
 
-      {/* Mockup de Celular do Motorista (Acionado pelo Evento SSE do Modo Demo) */}
+      {/* Mockup de Celular do Motorista (Acionado pelo Evento SSE ou local) */}
       <AnimatePresence>
         {driverPhoneDetail && (
           <motion.div
             initial={{ opacity: 0, y: 40, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 40, scale: 0.95 }}
-            transition={{ duration: 0.25 }}
-            className="fixed bottom-20 right-5 z-[800] w-[320px] rounded-[28px] border-4 border-slate-900 bg-slate-950 p-3 text-white shadow-2xl"
+            transition={{ duration: 0.2 }}
+            className="fixed bottom-16 right-4 z-[800] w-[320px] rounded-[24px] border-2 border-slate-800 bg-slate-950 p-3 text-white shadow-2xl"
           >
-            {/* Topo do Celular (Notch) */}
             <div className="flex items-center justify-between px-2 pb-2 border-b border-slate-800 text-[10px] font-mono text-slate-400">
               <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
                 <Smartphone className="h-3 w-3" />
                 App Motorista • VUC Refrigerado
               </span>
               <button
+                type="button"
                 onClick={() => setDriverPhoneDetail(null)}
-                className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white"
+                className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
                 aria-label="Fechar celular do motorista"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {/* Tela Interna da Mensagem de Rota */}
             <div className="mt-2.5 rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-3">
               <div className="flex items-center justify-between">
                 <Badge variant="emerald" className="text-[10px]">
@@ -191,9 +226,8 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
                 </span>
               </div>
 
-              {/* Mensagem Exata do Prompt */}
               <div className="rounded-xl bg-emerald-950/70 border border-emerald-700/70 p-3 text-xs leading-relaxed text-emerald-100 font-medium">
-                "Descarregue{' '}
+                &quot;Descarregue{' '}
                 <strong className="text-white">
                   {driverPhoneDetail.caixasEstimadas} cx de{' '}
                   {driverPhoneDetail.incident.productName
@@ -213,7 +247,7 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
                 <strong className="text-emerald-300">
                   {driverPhoneDetail.descontoSugeridoPct}%
                 </strong>
-                ."
+                .&quot;
               </div>
 
               <div className="text-[11px] text-slate-300 space-y-1 font-mono">
@@ -231,8 +265,7 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Distância:</span>
                   <span>
-                    {driverPhoneDetail.receptorRecomendado.distanciaKm} km (dentro
-                    da isócrona)
+                    {driverPhoneDetail.receptorRecomendado.distanciaKm} km
                   </span>
                 </div>
               </div>
@@ -268,4 +301,3 @@ export const DemoControlBar: React.FC<DemoControlBarProps> = ({
     </>
   );
 };
-

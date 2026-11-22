@@ -1,8 +1,11 @@
+using CarbonEngine.Api.Application.Services;
 using CarbonEngine.Api.Endpoints;
 using CarbonEngine.Api.Hubs;
+using CarbonEngine.Api.Infrastructure;
 using CarbonEngine.Api.Pipelines;
 using CarbonEngine.Api.Services;
 using CarbonEngine.Core;
+using CarbonEngine.Core.Interfaces;
 using CarbonEngine.Core.Queues;
 using CarbonEngine.Fiscal;
 using CarbonEngine.Fiscal.Interfaces;
@@ -17,14 +20,13 @@ using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
-
 // Limite de upload para ZIPs grandes de notas fiscais
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 200 * 1024 * 1024; // 200 MB
 });
 
-// Registra o middleware de log de requisi��es HTTP (opcional para capturar status code, tempo e rota)
+// Registra o middleware de log de requisições HTTP (status code, tempo e rota sem vazar payload XML)
 builder.Services.AddHttpLogging(logging =>
 {
     logging.LoggingFields = Microsoft.AspNetCore.HttpLogging.HttpLoggingFields.RequestMethod
@@ -33,6 +35,14 @@ builder.Services.AddHttpLogging(logging =>
                           | Microsoft.AspNetCore.HttpLogging.HttpLoggingFields.Duration;
 });
 
+// Tratamento global de erros via IExceptionHandler (RFC 7807 ProblemDetails sem expor StackTrace em produção)
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
+// Cache em memória para parâmetros científicos e fatores de emissão
+builder.Services.AddMemoryCache();
+
+// Filas, Repositórios, Workers e Serviços de Domínio existentes (mantidos intactos)
 builder.Services.AddSingleton<IFiscalIngestionQueue>(_ => new FiscalIngestionQueue(capacity: 10_000));
 builder.Services.AddScoped<IFiscalDocumentRepository, FiscalDocumentRepository>();
 builder.Services.AddHostedService<FiscalIngestionWorker>();
@@ -41,32 +51,42 @@ builder.Services.AddSingleton<IReturnAuditQueue, ReturnAuditQueue>();
 builder.Services.AddHostedService<FiscalAuditWorker>();
 builder.Services.AddScoped<IAuditRepository, AuditRepository>();
 builder.Services.AddScoped<IAuditOrchestrator, AuditOrchestrator>();
-builder.Services.AddHostedService<FiscalIngestionWorker>();
-builder.Services.AddHostedService<FiscalAuditWorker>();
 builder.Services.AddSingleton<ReturnAuditAnalyzer>();
 builder.Services.AddScoped<ReturnAuditProcessor>();
-builder.Services.AddSingleton<IRouteDistanceService, RouteDistanceService>();
+builder.Services.AddScoped<IRouteDistanceCacheStore, PostgresRouteDistanceCacheStore>();
+builder.Services.AddScoped<IRouteDistanceService, RouteDistanceService>();
+builder.Services.AddHttpClient("OsrmEnrichment");
+builder.Services.AddHostedService<RouteDistanceEnrichmentWorker>();
+
+// Camada Application (DTOs, Validators, Services, SSE Broadcaster)
+builder.Services.AddSingleton<IDockRefusalSseBroadcaster, DockRefusalSseBroadcaster>();
+builder.Services.AddScoped<ICarbonApplicationService, CarbonApplicationService>();
 
 builder.Services.AddSignalR();
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+
 builder.Services.AddDbContext<CarbonDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("POSTGRES_CONNECTION"))
            .UseSnakeCaseNamingConvention());
 
-// Swagger
+// Swagger / OpenAPI
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "CarbonEngine API",
-        Version = "v1"
+        Version = "v1",
+        Description = "Web API B2B para Processamento Fiscal (NF-e 55 / CT-e 57), Auditoria de Integridade (R01-R12) e Mitigação de Escopo 3."
     });
 });
 
 var app = builder.Build();
+
+// Middleware global de ProblemDetails (RFC 7807)
+app.UseExceptionHandler();
 
 // Middleware para logar as chamadas HTTP que chegam na API
 app.UseHttpLogging();
@@ -79,7 +99,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors();
 
+// Endpoints existentes e novos endpoints v1 (Grupos A, B, C, D e E)
 app.MapIngestionEndpoints();
+app.MapCarbonApiEndpoints();
 app.MapHub<IngestionHub>("/hubs/ingestao");
 
 app.Run();
