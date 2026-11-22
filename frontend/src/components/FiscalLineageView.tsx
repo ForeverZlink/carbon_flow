@@ -490,21 +490,21 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
     );
     setContestacaoTexto(
       `NOTIFICAÇÃO TÉCNICA DE DIVERGÊNCIA EM NF-E DE DEVOLUÇÃO (finNFe = 4)\n` +
-      `Emitente Destinatário (Distribuidor): ${blk.parentSaleNfe.emit.xNome} (CNPJ ${blk.parentSaleNfe.emit.cnpjCpf})\n` +
-      `Cliente Emitente da Devolução: ${blk.parentSaleNfe.dest.xNome} (CNPJ ${blk.parentSaleNfe.dest.cnpjCpf})\n` +
-      `NF-e de Saída Original (FinNFe=1): Nº ${blk.parentSaleNfe.nNF} | Chave: ${blk.parentSaleNfe.accessKey}\n\n` +
-      `1. SÍNTESE DAS SUSPEITAS DE IRREGULARIDADE / DIVERGÊNCIAS APURADAS:\n` +
-      `Foram identificados ${itensComDivergencia.length} item(ns) com divergência entre a NF-e de Saída original e as NF-es de Devolução vinculadas, totalizando ${formatCurrency(blk.auditDocument.unbackedReturnValueBrl)} sem lastro:\n\n` +
-      itensComDivergencia
-        .map(
-          (it, idx) =>
-            `   ${idx + 1}) NF-e Devolução Nº ${it.returnNfeNumber} (Chave ${it.returnNfeAccessKey})\n` +
-            `      • Produto: ${it.productDescription} (NCM ${it.ncm} | CFOP ${it.cfop})\n` +
-            `      • Físico: Vendido ${it.soldQuantity} ${it.soldUnit} (${it.soldWeightKg} kg) × Devolvido ${it.returnedQuantity} ${it.returnedUnit} (${it.returnedWeightKg} kg)\n` +
-            `      • Preço Unitário: Venda ${formatCurrency(it.soldUnitPrice)} × Devolução ${formatCurrency(it.returnedUnitPrice)}`
-        )
-        .join('\n\n') +
-      `\n\nNota Cautelar: Algumas divergências podem ser prática comercial prevista em contrato.`
+        `Emitente Destinatário (Distribuidor): ${blk.parentSaleNfe.emit.xNome} (CNPJ ${blk.parentSaleNfe.emit.cnpjCpf})\n` +
+        `Cliente Emitente da Devolução: ${blk.parentSaleNfe.dest.xNome} (CNPJ ${blk.parentSaleNfe.dest.cnpjCpf})\n` +
+        `NF-e de Saída Original (FinNFe=1): Nº ${blk.parentSaleNfe.nNF} | Chave: ${blk.parentSaleNfe.accessKey}\n\n` +
+        `1. SÍNTESE DAS SUSPEITAS DE IRREGULARIDADE / DIVERGÊNCIAS APURADAS:\n` +
+        `Foram identificados ${itensComDivergencia.length} item(ns) com divergência entre a NF-e de Saída original e as NF-es de Devolução vinculadas, totalizando ${formatCurrency(blk.auditDocument.unbackedReturnValueBrl)} sem lastro:\n\n` +
+        itensComDivergencia
+          .map(
+            (it, idx) =>
+              `   ${idx + 1}) NF-e Devolução Nº ${it.returnNfeNumber} (Chave ${it.returnNfeAccessKey})\n` +
+              `      • Produto: ${it.productDescription} (NCM ${it.ncm} | CFOP ${it.cfop})\n` +
+              `      • Físico: Vendido ${it.soldQuantity} ${it.soldUnit} (${it.soldWeightKg} kg) × Devolvido ${it.returnedQuantity} ${it.returnedUnit} (${it.returnedWeightKg} kg)\n` +
+              `      • Preço Unitário: Venda ${formatCurrency(it.soldUnitPrice)} × Devolução ${formatCurrency(it.returnedUnitPrice)}`
+          )
+          .join('\n\n') +
+        `\n\nNota Cautelar: Algumas divergências podem ser prática comercial prevista em contrato.`
     );
     setContestacaoOpen(true);
   };
@@ -515,22 +515,22 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
     );
     setContestacaoTexto(
       `NOTIFICAÇÃO DE CONTESTAÇÃO DE DEVOLUÇÃO FISCAL (finNFe = 4)\n` +
-      `NF-e Contestada: Nº ${dev.numeroNfe} | Chave: ${dev.chaveDevolucao}\n` +
-      `Chave Referenciada (<refNFe>): ${dev.refNFe}\n` +
-      `Cliente Emitente: ${dev.clienteNome} (${dev.clienteCod} • CNPJ ${dev.clienteCnpj})\n` +
-      `Valor da Nota: ${formatCurrency(dev.valor)} | Score de Integridade: ${dev.score}/100\n\n` +
-      `EVIDÊNCIAS TÉCNICAS E XPATH:\n` +
-      dev.falhas
-        .map(
-          (f, i) =>
-            `${i + 1}. [${f.severidade}] ${f.regra}\n` +
-            `   • Descrição: ${f.descricao}\n` +
-            `   • XPath XML: ${f.xpath}\n` +
-            `   • Encontrado: ${f.encontrado}\n` +
-            `   • Esperado: ${f.esperado}`
-        )
-        .join('\n\n') +
-      `\n\nNota Cautelar: Algumas divergências podem ser prática comercial prevista em contrato.`
+        `NF-e Contestada: Nº ${dev.numeroNfe} | Chave: ${dev.chaveDevolucao}\n` +
+        `Chave Referenciada (<refNFe>): ${dev.refNFe}\n` +
+        `Cliente Emitente: ${dev.clienteNome} (${dev.clienteCod} • CNPJ ${dev.clienteCnpj})\n` +
+        `Valor da Nota: ${formatCurrency(dev.valor)} | Score de Integridade: ${dev.score}/100\n\n` +
+        `EVIDÊNCIAS TÉCNICAS E XPATH:\n` +
+        dev.falhas
+          .map(
+            (f, i) =>
+              `${i + 1}. [${f.severidade}] ${f.regra}\n` +
+              `   • Descrição: ${f.descricao}\n` +
+              `   • XPath XML: ${f.xpath}\n` +
+              `   • Encontrado: ${f.encontrado}\n` +
+              `   • Esperado: ${f.esperado}`
+          )
+          .join('\n\n') +
+        `\n\nNota Cautelar: Algumas divergências podem ser prática comercial prevista em contrato.`
     );
     setContestacaoOpen(true);
   };
@@ -687,10 +687,11 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => setSubView('LINEAGE_GRAPH')}
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${subView === 'LINEAGE_GRAPH'
+            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              subView === 'LINEAGE_GRAPH'
                 ? 'bg-slate-900 text-white'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-              }`}
+            }`}
           >
             <GitFork className="h-3.5 w-3.5" />
             Quadro Interativo de Documentos (Arrastável)
@@ -698,10 +699,11 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
 
           <button
             onClick={() => setSubView('TABLE_60')}
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${subView === 'TABLE_60'
+            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              subView === 'TABLE_60'
                 ? 'bg-slate-900 text-white'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-              }`}
+            }`}
           >
             <FileWarning className="h-3.5 w-3.5" />
             Tabela de Integridade ({devolucoes.length} devoluções)
@@ -799,8 +801,9 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
               onPointerLeave={handleCanvasPointerUp}
-              className={`relative w-full h-[550px] overflow-hidden select-none bg-white ${isPanningCanvas ? 'cursor-grabbing' : 'cursor-grab'
-                }`}
+              className={`relative w-full h-[550px] overflow-hidden select-none bg-white ${
+                isPanningCanvas ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
               style={{
                 backgroundImage:
                   'radial-gradient(#cbd5e1 1px, transparent 1px)',
@@ -1392,12 +1395,13 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${dev.score >= 85
+                              className={`h-full rounded-full ${
+                                dev.score >= 85
                                   ? 'bg-emerald-600'
                                   : dev.score >= 55
-                                    ? 'bg-amber-500'
-                                    : 'bg-crimson-600'
-                                }`}
+                                  ? 'bg-amber-500'
+                                  : 'bg-crimson-600'
+                              }`}
                               style={{ width: `${dev.score}%` }}
                             />
                           </div>
@@ -1416,15 +1420,15 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                               dev.status === 'OK'
                                 ? 'emerald'
                                 : dev.status === 'SUSPEITA'
-                                  ? 'amber'
-                                  : 'crimson'
+                                ? 'amber'
+                                : 'crimson'
                             }
                           >
                             {dev.status === 'OK'
                               ? 'OK'
                               : dev.status === 'SUSPEITA'
-                                ? 'Suspeita'
-                                : 'Crítica'}
+                              ? 'Suspeita'
+                              : 'Crítica'}
                           </Badge>
                           <button
                             onClick={(e) => {
@@ -1473,8 +1477,8 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                       drawerNode.data.status === 'OK'
                         ? 'emerald'
                         : drawerNode.data.status === 'SUSPEITA'
-                          ? 'amber'
-                          : 'crimson'
+                        ? 'amber'
+                        : 'crimson'
                     }
                   >
                     Status: {drawerNode.data.status} (Score {drawerNode.data.score}/100)
@@ -1538,8 +1542,8 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                             f.severidade === 'CRITICA'
                               ? 'crimson'
                               : f.severidade === 'ALTA'
-                                ? 'amber'
-                                : 'slate'
+                              ? 'amber'
+                              : 'slate'
                           }
                         >
                           {f.severidade}
