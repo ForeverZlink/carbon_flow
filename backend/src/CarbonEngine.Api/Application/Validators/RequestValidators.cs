@@ -113,11 +113,13 @@ public static class UpdateAuditItemDestinationValidator
         "FoodBankDonation",
         "DiscountRedirection",
         "Landfill",
+        "StoreDisposalNoReturn",
         "Donation",
         "COMPOSTING",
         "FOOD_BANK_DONATION",
         "REDIRECT_DISCOUNT",
-        "LANDFILL"
+        "LANDFILL",
+        "STORE_DISPOSAL_NO_RETURN"
     };
 
     public static RequestValidationResult Validate(UpdateAuditItemDestinationRequest? request)

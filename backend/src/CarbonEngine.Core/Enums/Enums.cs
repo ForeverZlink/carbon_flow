@@ -25,6 +25,7 @@ public enum DisposalDestination
     Landfill = 0,            // Aterro sanitário (padrão)
     Composting = 1,          // Compostagem / ração animal
     Donation = 2,            // Doação / banco de alimentos (alias legado)
-    FoodBankDonation = 2,    // Doação para banco de alimentos
-    DiscountRedirection = 3  // Redirecionamento comercial com desconto
+    FoodBankDonation = 2,      // Doação para banco de alimentos
+    DiscountRedirection = 3,   // Redirecionamento comercial com desconto
+    StoreDisposalNoReturn = 4  // Descarte na própria loja (devolução simbólica, sem retorno físico)
 }

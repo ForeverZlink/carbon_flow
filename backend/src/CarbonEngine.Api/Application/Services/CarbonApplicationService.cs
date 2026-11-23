@@ -1265,16 +1265,38 @@ public sealed partial class CarbonApplicationService(
 
         decimal newDisposalCo2eKg = destination switch
         {
-            DisposalDestination.Landfill => Math.Round(auditItem.ReturnedWeightKg * factor.LandfillCo2ePerKg, 4),
-            DisposalDestination.Composting => Math.Round(auditItem.ReturnedWeightKg * factor.CompostingCo2ePerKg, 4),
+            DisposalDestination.Landfill or DisposalDestination.StoreDisposalNoReturn =>
+                Math.Round(auditItem.ReturnedWeightKg * factor.LandfillCo2ePerKg, 4),
+            DisposalDestination.Composting =>
+                Math.Round(auditItem.ReturnedWeightKg * factor.CompostingCo2ePerKg, 4),
             DisposalDestination.FoodBankDonation or DisposalDestination.DiscountRedirection => 0m,
             _ => 0m
         };
 
+        var parentAudit = auditItem.Audit;
+
+        // Descarte na própria loja (devolução simbólica): não há viagem de retorno, então zera o frete morto (CO2e)
+        decimal newDeadFreightCo2eKg = auditItem.DeadFreightCo2eKg;
+        if (destination == DisposalDestination.StoreDisposalNoReturn)
+        {
+            newDeadFreightCo2eKg = 0m;
+        }
+        else if (auditItem.DisposalDestination == DisposalDestination.StoreDisposalNoReturn && newDeadFreightCo2eKg == 0m && parentAudit.RouteDistanceKm > 0m)
+        {
+            var transportFactor = await dbContext.TransportEmissionFactors
+                .AsNoTracking()
+                .Where(t => t.Code == (auditItem.RequiresRefrigeration ? "REFRIGERATED_TRUCK" : "DRY_TRUCK"))
+                .Select(t => t.Co2ePerTonKm)
+                .FirstOrDefaultAsync(ct);
+            decimal perTonKm = transportFactor > 0m ? transportFactor : (auditItem.RequiresRefrigeration ? 0.21m : 0.13m);
+            newDeadFreightCo2eKg = Math.Round((auditItem.ReturnedWeightKg / 1000m) * parentAudit.RouteDistanceKm * perTonKm, 4);
+        }
+
         auditItem.DisposalDestination = destination;
         auditItem.DisposalCo2eKg = newDisposalCo2eKg;
+        auditItem.DeadFreightCo2eKg = newDeadFreightCo2eKg;
 
-        var parentAudit = auditItem.Audit;
+        parentAudit.TotalDeadFreightCo2eKg = Math.Round(parentAudit.Items.Sum(i => i.Id == auditItem.Id ? newDeadFreightCo2eKg : i.DeadFreightCo2eKg), 4);
         parentAudit.TotalDisposalCo2eKg = Math.Round(parentAudit.Items.Sum(i => i.Id == auditItem.Id ? newDisposalCo2eKg : i.DisposalCo2eKg), 4);
         parentAudit.TotalCo2eKg = Math.Round(
             parentAudit.TotalEmbeddedFoodCo2eKg + parentAudit.TotalDeadFreightCo2eKg + parentAudit.TotalDisposalCo2eKg,
@@ -2704,6 +2726,7 @@ public sealed partial class CarbonApplicationService(
         DisposalDestination.Composting => "Composting",
         DisposalDestination.FoodBankDonation => "FoodBankDonation",
         DisposalDestination.DiscountRedirection => "DiscountRedirection",
+        DisposalDestination.StoreDisposalNoReturn => "StoreDisposalNoReturn",
         _ => "Landfill"
     };
 
@@ -2713,6 +2736,7 @@ public sealed partial class CarbonApplicationService(
             "COMPOSTING" => DisposalDestination.Composting,
             "FOODBANKDONATION" or "FOOD_BANK_DONATION" or "DONATION" => DisposalDestination.FoodBankDonation,
             "DISCOUNTREDIRECTION" or "REDIRECT_DISCOUNT" => DisposalDestination.DiscountRedirection,
+            "STOREDISPOSALNORETURN" or "STORE_DISPOSAL_NO_RETURN" => DisposalDestination.StoreDisposalNoReturn,
             _ => DisposalDestination.Landfill
         };
 

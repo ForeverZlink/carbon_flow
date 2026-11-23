@@ -1,4 +1,4 @@
-﻿using CarbonEngine.Core.Enums;
+using CarbonEngine.Core.Enums;
 using CarbonEngine.Core.Interfaces;
 using CarbonEngine.Infrastructure.Entities;
 using CarbonEngine.Infrastructure.Persistence;
@@ -140,6 +140,12 @@ public class ReturnAuditProcessor(
             var returnCfopsById = returnNote.Itens.ToDictionary(i => i.Id, i => i.CFOP.ToString());
             dbContext.Set<AuditItemEntity>().RemoveRange(returnAudit.Items);
 
+            var isStoreDisposalNoReturn = linkedCte is null && (
+                returnNote.ModFrete == 9 ||
+                returnNote.InfCpl.Contains("DESCARTE EM LOJA", StringComparison.OrdinalIgnoreCase) ||
+                returnNote.InfCpl.Contains("SEM RETORNO", StringComparison.OrdinalIgnoreCase) ||
+                returnNote.InfCpl.Contains("SIMBOLIC", StringComparison.OrdinalIgnoreCase));
+
             foreach (var item in analyzedItems)
             {
                 if (item.OriginalSaleItemId.HasValue)
@@ -174,9 +180,11 @@ public class ReturnAuditProcessor(
                     MatchStrategy = item.MatchStrategy,
                     DiscrepancyFlags = item.DiscrepancyFlags,
                     EmbeddedFoodCo2eKg = item.EmbeddedFoodCo2eKg,
-                    DeadFreightCo2eKg = item.DeadFreightCo2eKg,
+                    DeadFreightCo2eKg = isStoreDisposalNoReturn ? 0m : item.DeadFreightCo2eKg,
                     DisposalCo2eKg = item.DisposalCo2eKg,
-                    DisposalDestination = DisposalDestination.Landfill
+                    DisposalDestination = isStoreDisposalNoReturn
+                        ? DisposalDestination.StoreDisposalNoReturn
+                        : DisposalDestination.Landfill
                 });
             }
 
@@ -186,7 +194,7 @@ public class ReturnAuditProcessor(
             returnAudit.TotalReturnedWeightKg = analyzedItems.Sum(x => x.ReturnedWeightKg);
             returnAudit.TotalFinancialLossBrl = analyzedItems.Sum(x => x.ReturnedTotalValue);
             returnAudit.TotalEmbeddedFoodCo2eKg = analyzedItems.Sum(x => x.EmbeddedFoodCo2eKg);
-            returnAudit.TotalDeadFreightCo2eKg = analyzedItems.Sum(x => x.DeadFreightCo2eKg);
+            returnAudit.TotalDeadFreightCo2eKg = isStoreDisposalNoReturn ? 0m : analyzedItems.Sum(x => x.DeadFreightCo2eKg);
             returnAudit.TotalDisposalCo2eKg = analyzedItems.Sum(x => x.DisposalCo2eKg);
             returnAudit.TotalCo2eKg = returnAudit.TotalEmbeddedFoodCo2eKg
                                     + returnAudit.TotalDeadFreightCo2eKg
