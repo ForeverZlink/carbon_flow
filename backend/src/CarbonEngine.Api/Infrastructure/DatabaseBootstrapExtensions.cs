@@ -48,6 +48,32 @@ public static class DatabaseBootstrapExtensions
                     composting_ch4_abatement_pct numeric(5,2) NOT NULL DEFAULT 85,
                     updated_at_utc timestamp with time zone NOT NULL DEFAULT now()
                 );
+
+                ALTER TABLE nfe_55_itens
+                    ADD COLUMN IF NOT EXISTS v_desc numeric(15,2) NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS v_frete numeric(15,2) NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS v_seg numeric(15,2) NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS v_outro numeric(15,2) NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS v_ipi numeric(15,2) NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS v_icms_st numeric(15,2) NOT NULL DEFAULT 0;
+
+                CREATE TABLE IF NOT EXISTS dock_checkins (
+                    id uuid PRIMARY KEY,
+                    audit_id uuid NOT NULL,
+                    block_audit_id uuid NOT NULL,
+                    return_nfe_access_key varchar(44) NULL,
+                    physical_status varchar(40) NOT NULL,
+                    scale_weight_kg numeric(15,3) NOT NULL DEFAULT 0,
+                    measured_temp_c numeric(6,2) NOT NULL DEFAULT 8.0,
+                    sanitary_condition varchar(40) NOT NULL DEFAULT 'HUMAN_CONSUMPTION',
+                    vehicle_plate varchar(16) NULL,
+                    romaneio_number varchar(40) NULL,
+                    inspector_name varchar(100) NOT NULL DEFAULT 'Conferência Portaria/Doca',
+                    notes varchar(500) NULL,
+                    checked_in_at_utc timestamp with time zone NOT NULL DEFAULT now()
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_dock_checkins_block_audit_id ON dock_checkins (block_audit_id);
                 """);
 
             if (!await db.SystemSettings.AnyAsync())
