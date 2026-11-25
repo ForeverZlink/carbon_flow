@@ -129,7 +129,7 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
         <div>
           <div className="flex items-center justify-between text-crimson-800 dark:text-red-300 mb-3">
             <span className="text-xs font-semibold">
-              Devolvido sem Lastro
+              Devoluções com Divergência
             </span>
             <ShieldAlert className="h-4 w-4 text-crimson-600 dark:text-red-400" />
           </div>
@@ -141,9 +141,9 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
         </div>
 
         <div className="mt-4 pt-3 border-t border-crimson-200/60 dark:border-red-900/40 flex items-center justify-between text-xs text-crimson-900 dark:text-red-200">
-          <span>{semLastroCount} falha(s) Crítica/Alta</span>
+          <span>{semLastroCount} nota(s) para contestar</span>
           <span className="inline-flex items-center gap-0.5 font-semibold text-crimson-700 dark:text-red-300">
-            Auditar
+            Conferir
             <ArrowUpRight className="h-3.5 w-3.5" />
           </span>
         </div>
@@ -154,7 +154,7 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
         <div>
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Emissão Evitável (Frete + CH4)
+              Carbono Evitável (Frete + Lixo)
             </span>
             <Flame className="h-4 w-4 text-amber-600 dark:text-amber-400" />
           </div>
@@ -198,8 +198,7 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
         </div>
 
         <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
-          DeadFreight (<code className="font-mono">cte_57</code>) + Disposal (
-          <code className="font-mono">CH4</code>)
+          Viagem de retorno + descarte em aterro
         </div>
       </Card>
 
@@ -250,7 +249,7 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
         </div>
 
         <div className="mt-3 pt-2.5 border-t border-emerald-200/60 dark:border-emerald-900/50 text-[11px] text-emerald-900 dark:text-emerald-300/90 leading-snug">
-          Contrafactual: escoar preserva o alimento
+          Redirecionar preserva o alimento produzido
         </div>
       </Card>
     </div>

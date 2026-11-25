@@ -244,6 +244,83 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   });
 }
 
+// ============================================================================
+// ASSINATURA HMAC-SHA256 (WEB CRYPTO NATIVO — ZERO DEPENDÊNCIAS EXTERNAS)
+// ============================================================================
+
+const DEFAULT_HMAC_SECRET = 'carbonflow-hmac-secret-2026-v1';
+
+function resolveHmacSecret(): string {
+  const envSecret = (
+    import.meta as unknown as { env?: Record<string, string> }
+  ).env?.VITE_HMAC_SECRET;
+  return envSecret && envSecret.trim() ? envSecret.trim() : DEFAULT_HMAC_SECRET;
+}
+
+let cachedCryptoKey: { secret: string; key: CryptoKey } | null = null;
+
+async function getHmacCryptoKey(secret: string): Promise<CryptoKey> {
+  if (cachedCryptoKey && cachedCryptoKey.secret === secret) {
+    return cachedCryptoKey.key;
+  }
+  const enc = new TextEncoder();
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  cachedCryptoKey = { secret, key };
+  return key;
+}
+
+function extractPathname(fullUrl: string): string {
+  try {
+    return new URL(fullUrl).pathname;
+  } catch {
+    const withoutQuery = fullUrl.split('?')[0] ?? '/';
+    return withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+  }
+}
+
+export async function computeHmacSignature(
+  method: string,
+  pathname: string,
+  timestampSec?: string | number,
+  secretOverride?: string
+): Promise<{ timestamp: string; signature: string }> {
+  const ts = String(timestampSec ?? Math.floor(Date.now() / 1000));
+  const cleanMethod = (method || 'GET').trim().toUpperCase();
+  const cleanPath = pathname.trim() || '/';
+  const payload = `${cleanMethod}\n${cleanPath}\n${ts}`;
+
+  const secret = secretOverride ?? resolveHmacSecret();
+  const key = await getHmacCryptoKey(secret);
+  const sigBuffer = await globalThis.crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(payload)
+  );
+  const signature = Array.from(new Uint8Array(sigBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  return { timestamp: ts, signature };
+}
+
+async function buildHmacHeaders(
+  method: string,
+  fullUrl: string
+): Promise<Record<string, string>> {
+  const pathname = extractPathname(fullUrl);
+  const { timestamp, signature } = await computeHmacSignature(method, pathname);
+  return {
+    'X-Timestamp': timestamp,
+    'X-Signature': signature,
+  };
+}
+
 async function fetchApiJson<T>(
   path: string,
   init?: RequestInit,
@@ -253,6 +330,7 @@ async function fetchApiJson<T>(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${apiBaseUrl}${cleanPath}`;
+  const method = (init?.method ?? 'GET').toUpperCase();
 
   try {
     const isFormData =
@@ -260,11 +338,13 @@ async function fetchApiJson<T>(
     const headers: Record<string, string> = isFormData
       ? {}
       : { 'Content-Type': 'application/json' };
+    const hmacHeaders = await buildHmacHeaders(method, url);
 
     const response = await fetch(url, {
       ...init,
       headers: {
         ...headers,
+        ...hmacHeaders,
         ...((init?.headers as Record<string, string>) ?? {}),
       },
       signal: controller.signal,
@@ -627,7 +707,13 @@ function normalizeAuditItemStrict(
   const matchedReturnItem = matchedReturnNfe?.itens.find((it) => it.id === returnItemId);
   const rawDest = String(pick(obj, 'disposalDestination', 'DisposalDestination') ?? 'Landfill');
   const disposalDestination: DisposalDestination = (
-    ['Landfill', 'Composting', 'FoodBankDonation', 'DiscountRedirection'].includes(rawDest)
+    [
+      'Landfill',
+      'Composting',
+      'FoodBankDonation',
+      'DiscountRedirection',
+      'StoreDisposalNoReturn',
+    ].includes(rawDest)
       ? rawDest
       : 'Landfill'
   ) as DisposalDestination;
@@ -1034,31 +1120,41 @@ class CarbonEventBus extends EventTarget {
     ) {
       return;
     }
-    try {
-      const source = new EventSource(`${apiBaseUrl}/dock-refusals/stream`);
-      source.addEventListener('DEMO_RECUSA_DOCA', (evt) => {
+    const streamUrl = `${apiBaseUrl}/dock-refusals/stream`;
+    void computeHmacSignature('GET', extractPathname(streamUrl))
+      .then(({ timestamp, signature }) => {
+        if (this.sseSource || apiSourceMode !== 'API') return;
         try {
-          const parsed = JSON.parse((evt as MessageEvent).data) as Record<
-            string,
-            unknown
-          >;
-          const normalized = normalizeDockRefusalEventPayload(parsed);
-          if (normalized) {
-            this.emit('DEMO_RECUSA_DOCA', normalized);
-            this.emit('DATA_MUTATED', { source: 'SSE_DOCK_REFUSAL' });
-          }
+          const signedUrl = `${streamUrl}?ts=${encodeURIComponent(
+            timestamp
+          )}&sig=${encodeURIComponent(signature)}`;
+          const source = new EventSource(signedUrl);
+          source.addEventListener('DEMO_RECUSA_DOCA', (evt) => {
+            try {
+              const parsed = JSON.parse(
+                (evt as MessageEvent).data
+              ) as Record<string, unknown>;
+              const normalized = normalizeDockRefusalEventPayload(parsed);
+              if (normalized) {
+                this.emit('DEMO_RECUSA_DOCA', normalized);
+                this.emit('DATA_MUTATED', { source: 'SSE_DOCK_REFUSAL' });
+              }
+            } catch {
+              // Ignora payload SSE malformado
+            }
+          });
+          source.onerror = () => {
+            source.close();
+            this.sseSource = null;
+          };
+          this.sseSource = source;
         } catch {
-          // Ignora payload SSE malformado
+          this.sseSource = null;
         }
-      });
-      source.onerror = () => {
-        source.close();
+      })
+      .catch(() => {
         this.sseSource = null;
-      };
-      this.sseSource = source;
-    } catch {
-      this.sseSource = null;
-    }
+      });
   }
 
   disconnectSseStream() {
@@ -1194,15 +1290,23 @@ export async function atualizarDestinoAuditItem(
         newDisposal = 0;
       }
       const rounded = Number(newDisposal.toFixed(1));
+      const newDeadFreight =
+        disposalDestination === 'StoreDisposalNoReturn'
+          ? 0
+          : item.deadFreightCo2eKg;
       return {
         ...item,
         disposalDestination,
+        deadFreightCo2eKg: newDeadFreight,
         disposalCo2eKg: rounded,
         totalCo2eKg: Number(
-          (item.embeddedFoodCo2eKg + item.deadFreightCo2eKg + rounded).toFixed(1)
+          (item.embeddedFoodCo2eKg + newDeadFreight + rounded).toFixed(1)
         ),
       };
     });
+    const totalDeadFreightCo2eKg = Number(
+      updatedItems.reduce((acc, i) => acc + i.deadFreightCo2eKg, 0).toFixed(1)
+    );
     const totalDisposalCo2eKg = Number(
       updatedItems.reduce((acc, i) => acc + i.disposalCo2eKg, 0).toFixed(1)
     );
@@ -1210,11 +1314,12 @@ export async function atualizarDestinoAuditItem(
       ...blk,
       auditDocument: {
         ...blk.auditDocument,
+        totalDeadFreightCo2eKg,
         totalDisposalCo2eKg,
         totalCo2eKg: Number(
           (
             blk.auditDocument.totalEmbeddedFoodCo2eKg +
-            blk.auditDocument.totalDeadFreightCo2eKg +
+            totalDeadFreightCo2eKg +
             totalDisposalCo2eKg
           ).toFixed(1)
         ),
@@ -1903,11 +2008,30 @@ export async function obterIsocronaEReceptores(
 // GRUPO E — GET /api/v1/parameters & PUT /api/v1/parameters/emission-factors/{id}
 // ============================================================================
 
+let transportFactorsDbState: TransportEmissionFactorEntityDto[] = JSON.parse(
+  JSON.stringify(TRANSPORT_EMISSION_FACTORS_SEED)
+) as TransportEmissionFactorEntityDto[];
+
+let stopWordsDbState: AuditStopWordEntityDto[] = AUDIT_STOP_WORDS_SEED.map(
+  (w, i) => ({
+    id: `sw-mock-${i}`,
+    word: w,
+    active: true,
+  })
+);
+
 export interface ParametrosBackendPayload {
   emissionFactors: EmissionFactorEntityDto[];
   transportEmissionFactors: TransportEmissionFactorEntityDto[];
   auditStopWords: string[];
   auditStopWordEntities: AuditStopWordEntityDto[];
+}
+
+export interface ReprocessHistoryResult {
+  totalBlocosReprocessados: number;
+  totalItensRecalculados: number;
+  executadoEmUtc: string;
+  mensagem: string;
 }
 
 export async function obterParametrosBackend(): Promise<ParametrosBackendPayload> {
@@ -1948,10 +2072,7 @@ export async function obterParametrosBackend(): Promise<ParametrosBackendPayload
           const to = (t as Record<string, unknown>) ?? {};
           return {
             id: String(pick(to, 'id', 'Id') ?? `tf-${i}`),
-            code:
-              String(pick(to, 'code', 'Code')) === 'DRY_TRUCK'
-                ? 'DRY_TRUCK'
-                : 'REFRIGERATED_TRUCK',
+            code: String(pick(to, 'code', 'Code') ?? 'DRY_TRUCK'),
             description: String(pick(to, 'description', 'Description') ?? ''),
             co2ePerTonKm: Number(pick(to, 'co2ePerTonKm', 'Co2ePerTonKm') ?? 0),
             sourceReference: String(pick(to, 'sourceReference', 'SourceReference') ?? ''),
@@ -1987,14 +2108,62 @@ export async function obterParametrosBackend(): Promise<ParametrosBackendPayload
   await simulateNetworkDelay(110);
   return {
     emissionFactors: [...emissionFactorsDbState],
-    transportEmissionFactors: [...TRANSPORT_EMISSION_FACTORS_SEED],
-    auditStopWords: [...AUDIT_STOP_WORDS_SEED],
-    auditStopWordEntities: AUDIT_STOP_WORDS_SEED.map((w, i) => ({
-      id: `sw-mock-${i}`,
-      word: w,
-      active: true,
-    })),
+    transportEmissionFactors: [...transportFactorsDbState],
+    auditStopWords: stopWordsDbState.map((s) => s.word),
+    auditStopWordEntities: [...stopWordsDbState],
   };
+}
+
+export async function criarEmissionFactorBackend(
+  dto: Omit<EmissionFactorEntityDto, 'id'>
+): Promise<EmissionFactorEntityDto> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      '/parameters/emission-factors',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ncmPrefix: dto.ncmPrefix,
+          categoryName: dto.categoryName,
+          productionCo2ePerKg: dto.productionCo2ePerKg,
+          requiresRefrigeration: dto.requiresRefrigeration,
+          landfillCo2ePerKg: dto.landfillCo2ePerKg,
+          compostingCo2ePerKg: dto.compostingCo2ePerKg,
+          averageWeightPerBoxKg:
+            dto.averageWeightPerBoxKg && dto.averageWeightPerBoxKg > 0
+              ? dto.averageWeightPerBoxKg
+              : null,
+          sourceReference: dto.sourceReference,
+        }),
+      }
+    );
+    const created: EmissionFactorEntityDto = {
+      id: String(pick(raw, 'id', 'Id') ?? `ef-${Date.now()}`),
+      ncmPrefix: String(pick(raw, 'ncmPrefix', 'NcmPrefix') ?? dto.ncmPrefix),
+      categoryName: String(pick(raw, 'categoryName', 'CategoryName') ?? dto.categoryName),
+      productionCo2ePerKg: Number(pick(raw, 'productionCo2ePerKg', 'ProductionCo2ePerKg') ?? dto.productionCo2ePerKg),
+      requiresRefrigeration: Boolean(pick(raw, 'requiresRefrigeration', 'RequiresRefrigeration') ?? dto.requiresRefrigeration),
+      landfillCo2ePerKg: Number(pick(raw, 'landfillCo2ePerKg', 'LandfillCo2ePerKg') ?? dto.landfillCo2ePerKg),
+      compostingCo2ePerKg: Number(pick(raw, 'compostingCo2ePerKg', 'CompostingCo2ePerKg') ?? dto.compostingCo2ePerKg),
+      averageWeightPerBoxKg:
+        pick(raw, 'averageWeightPerBoxKg', 'AverageWeightPerBoxKg') != null
+          ? Number(pick(raw, 'averageWeightPerBoxKg', 'AverageWeightPerBoxKg'))
+          : undefined,
+      sourceReference: String(pick(raw, 'sourceReference', 'SourceReference') ?? dto.sourceReference),
+    };
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'POST_EMISSION_FACTOR', id: created.id });
+    return created;
+  }
+
+  await simulateNetworkDelay(90);
+  const created: EmissionFactorEntityDto = {
+    ...dto,
+    id: `ef-mock-${Date.now()}`,
+  };
+  emissionFactorsDbState = [...emissionFactorsDbState, created];
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+  return created;
 }
 
 export async function atualizarEmissionFactorBackend(
@@ -2007,6 +2176,7 @@ export async function atualizarEmissionFactorBackend(
       {
         method: 'PUT',
         body: JSON.stringify({
+          ncmPrefix: dto.ncmPrefix,
           productionCo2ePerKg: dto.productionCo2ePerKg,
           landfillCo2ePerKg: dto.landfillCo2ePerKg,
           compostingCo2ePerKg: dto.compostingCo2ePerKg,
@@ -2048,6 +2218,203 @@ export async function atualizarEmissionFactorBackend(
   return dto;
 }
 
+export async function removerEmissionFactorBackend(id: string): Promise<void> {
+  if (apiSourceMode === 'API') {
+    await fetchApiJson<void>(
+      `/parameters/emission-factors/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'DELETE_EMISSION_FACTOR', id });
+    return;
+  }
+
+  await simulateNetworkDelay(80);
+  emissionFactorsDbState = emissionFactorsDbState.filter((f) => f.id !== id);
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+}
+
+export async function criarTransportFactorBackend(
+  dto: Omit<TransportEmissionFactorEntityDto, 'id'>
+): Promise<TransportEmissionFactorEntityDto> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      '/parameters/transport-factors',
+      {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      }
+    );
+    const created: TransportEmissionFactorEntityDto = {
+      id: String(pick(raw, 'id', 'Id') ?? `tf-${Date.now()}`),
+      code: String(pick(raw, 'code', 'Code') ?? dto.code),
+      description: String(pick(raw, 'description', 'Description') ?? dto.description),
+      co2ePerTonKm: Number(pick(raw, 'co2ePerTonKm', 'Co2ePerTonKm') ?? dto.co2ePerTonKm),
+      sourceReference: String(pick(raw, 'sourceReference', 'SourceReference') ?? dto.sourceReference),
+      active: Boolean(pick(raw, 'active', 'Active') ?? dto.active),
+    };
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'POST_TRANSPORT_FACTOR', id: created.id });
+    return created;
+  }
+
+  await simulateNetworkDelay(80);
+  const created: TransportEmissionFactorEntityDto = {
+    ...dto,
+    id: `tf-mock-${Date.now()}`,
+  };
+  transportFactorsDbState = [...transportFactorsDbState, created];
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+  return created;
+}
+
+export async function atualizarTransportFactorBackend(
+  id: string,
+  dto: TransportEmissionFactorEntityDto
+): Promise<TransportEmissionFactorEntityDto> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      `/parameters/transport-factors/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          code: dto.code,
+          description: dto.description,
+          co2ePerTonKm: dto.co2ePerTonKm,
+          sourceReference: dto.sourceReference,
+          active: dto.active,
+        }),
+      }
+    );
+    const updated: TransportEmissionFactorEntityDto = {
+      id: String(pick(raw, 'id', 'Id') ?? id),
+      code: String(pick(raw, 'code', 'Code') ?? dto.code),
+      description: String(pick(raw, 'description', 'Description') ?? dto.description),
+      co2ePerTonKm: Number(pick(raw, 'co2ePerTonKm', 'Co2ePerTonKm') ?? dto.co2ePerTonKm),
+      sourceReference: String(pick(raw, 'sourceReference', 'SourceReference') ?? dto.sourceReference),
+      active: Boolean(pick(raw, 'active', 'Active') ?? dto.active),
+    };
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'PUT_TRANSPORT_FACTOR', id });
+    return updated;
+  }
+
+  await simulateNetworkDelay(80);
+  transportFactorsDbState = transportFactorsDbState.map((t) =>
+    t.id === id ? dto : t
+  );
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+  return dto;
+}
+
+export async function removerTransportFactorBackend(id: string): Promise<void> {
+  if (apiSourceMode === 'API') {
+    await fetchApiJson<void>(
+      `/parameters/transport-factors/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'DELETE_TRANSPORT_FACTOR', id });
+    return;
+  }
+
+  await simulateNetworkDelay(80);
+  transportFactorsDbState = transportFactorsDbState.filter((t) => t.id !== id);
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+}
+
+export async function criarStopWordBackend(
+  word: string
+): Promise<AuditStopWordEntityDto> {
+  const normalized = word.trim().toUpperCase();
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      '/parameters/stop-words',
+      {
+        method: 'POST',
+        body: JSON.stringify({ word: normalized, active: true }),
+      }
+    );
+    const created: AuditStopWordEntityDto = {
+      id: String(pick(raw, 'id', 'Id') ?? `sw-${Date.now()}`),
+      word: String(pick(raw, 'word', 'Word') ?? normalized),
+      active: Boolean(pick(raw, 'active', 'Active') ?? true),
+    };
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'POST_STOP_WORD', id: created.id });
+    return created;
+  }
+
+  await simulateNetworkDelay(60);
+  const existing = stopWordsDbState.find((s) => s.word === normalized);
+  if (existing) return existing;
+  const created: AuditStopWordEntityDto = {
+    id: `sw-mock-${Date.now()}`,
+    word: normalized,
+    active: true,
+  };
+  stopWordsDbState = [...stopWordsDbState, created];
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+  return created;
+}
+
+export async function removerStopWordBackend(id: string): Promise<void> {
+  if (apiSourceMode === 'API') {
+    await fetchApiJson<void>(
+      `/parameters/stop-words/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'DELETE_STOP_WORD', id });
+    return;
+  }
+
+  await simulateNetworkDelay(60);
+  stopWordsDbState = stopWordsDbState.filter((s) => s.id !== id);
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+}
+
+export async function reprocessarHistoricoAuditoria(): Promise<ReprocessHistoryResult> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      '/parameters/reprocess-history',
+      { method: 'POST' },
+      120000
+    );
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'REPROCESS_HISTORY' });
+    return {
+      totalBlocosReprocessados: Number(
+        pick(raw, 'totalBlocosReprocessados', 'TotalBlocosReprocessados') ?? 0
+      ),
+      totalItensRecalculados: Number(
+        pick(raw, 'totalItensRecalculados', 'TotalItensRecalculados') ?? 0
+      ),
+      executadoEmUtc: String(
+        pick(raw, 'executadoEmUtc', 'ExecutadoEmUtc') ?? new Date().toISOString()
+      ),
+      mensagem: String(
+        pick(raw, 'mensagem', 'Mensagem') ??
+          'Histórico reprocessado com sucesso.'
+      ),
+    };
+  }
+
+  await simulateNetworkDelay(450);
+  recalcularScoresComParametrosAtuais();
+  carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+  carbonEventBus.emit('DATA_MUTATED', { source: 'REPROCESS_HISTORY_MOCK' });
+  return {
+    totalBlocosReprocessados: lineageBlocksState.length,
+    totalItensRecalculados: lineageBlocksState.reduce(
+      (acc, b) => acc + b.auditDocument.items.length,
+      0
+    ),
+    executadoEmUtc: new Date().toISOString(),
+    mensagem: `${lineageBlocksState.length} bloco(s) recalculados no modo Mock com os parâmetros atuais.`,
+  };
+}
+
 export async function obterParametrosSistema(): Promise<ParametrosSistema> {
   await simulateNetworkDelay(80);
   return JSON.parse(JSON.stringify(parametrosState)) as ParametrosSistema;
@@ -2060,11 +2427,153 @@ export function obterParametrosSincrono(): ParametrosSistema {
 export async function salvarParametrosSistema(
   novos: ParametrosSistema
 ): Promise<ParametrosSistema> {
-  await simulateNetworkDelay(100);
   parametrosState = JSON.parse(JSON.stringify(novos)) as ParametrosSistema;
+
+  if (apiSourceMode === 'API') {
+    await fetchApiJson<Record<string, unknown>>('/parameters/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        urbanSpeedKmh: novos.velocidadeMediaUrbanaKmh.valor,
+        gwpVersion: novos.gwpVersion,
+        gwpFonte: novos.gwpFonte,
+        scoreCritica: novos.pesosScore.CRITICA,
+        scoreAlta: novos.pesosScore.ALTA,
+        scoreMedia: novos.pesosScore.MEDIA,
+        scoreBaixa: novos.pesosScore.BAIXA,
+        discountRecoveryPct: novos.recuperacaoDestinoPct.REDIRECT_DISCOUNT.valorPct,
+        compostingCh4AbatementPct:
+          novos.recuperacaoDestinoPct.COMPOSTING.abateMetanoPct,
+      }),
+    });
+    carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
+    carbonEventBus.emit('DATA_MUTATED', { source: 'PUT_SYSTEM_SETTINGS' });
+    return parametrosState;
+  }
+
+  await simulateNetworkDelay(100);
   recalcularScoresComParametrosAtuais();
   carbonEventBus.emit('PARAMETROS_ATUALIZADOS', parametrosState);
   return parametrosState;
+}
+
+export interface ReceptorSecundarioDto {
+  id: string;
+  nome: string;
+  tipo: 'ATACAREJO' | 'COZINHA' | 'BANCO_ALIMENTOS' | 'COMPOSTAGEM';
+  lat: number;
+  lng: number;
+  regiaoDoca: string;
+  endereco: string;
+  capacidadeRecebimentoKg: number;
+}
+
+let receiversMockState: ReceptorSecundarioDto[] = RECEPTORES_MOCK.map((r) => ({
+  id: r.id,
+  nome: r.nome,
+  tipo: r.tipo,
+  lat: r.lat,
+  lng: r.lng,
+  regiaoDoca: r.regiaoDoca,
+  endereco: r.endereco,
+  capacidadeRecebimentoKg: r.capacidadeRecebimentoKg,
+}));
+
+export async function listarReceptoresSecundarios(): Promise<ReceptorSecundarioDto[]> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<unknown[]>('/receivers');
+    if (!Array.isArray(raw)) return [];
+    return raw.map((item, i) => {
+      const ro = (item as Record<string, unknown>) ?? {};
+      const tipoRaw = String(pick(ro, 'tipo', 'Tipo') ?? 'ATACAREJO').toUpperCase();
+      const tipo = (
+        ['ATACAREJO', 'COZINHA', 'BANCO_ALIMENTOS', 'COMPOSTAGEM'].includes(tipoRaw)
+          ? tipoRaw
+          : 'ATACAREJO'
+      ) as ReceptorSecundarioDto['tipo'];
+      return {
+        id: String(pick(ro, 'id', 'Id') ?? `rec-${i}`),
+        nome: String(pick(ro, 'nome', 'Nome') ?? 'Receptor'),
+        tipo,
+        lat: Number(pick(ro, 'lat', 'Lat') ?? -23.5505),
+        lng: Number(pick(ro, 'lng', 'Lng') ?? -46.6333),
+        regiaoDoca: String(pick(ro, 'regiaoDoca', 'RegiaoDoca') ?? ''),
+        endereco: String(pick(ro, 'endereco', 'Endereco') ?? ''),
+        capacidadeRecebimentoKg: Number(
+          pick(ro, 'capacidadeRecebimentoKg', 'CapacidadeRecebimentoKg') ?? 1000
+        ),
+      };
+    });
+  }
+
+  await simulateNetworkDelay(70);
+  return [...receiversMockState];
+}
+
+export async function criarReceptorSecundario(
+  dto: Omit<ReceptorSecundarioDto, 'id'>
+): Promise<ReceptorSecundarioDto> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>('/receivers', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+    carbonEventBus.emit('DATA_MUTATED', { source: 'POST_RECEIVER' });
+    return {
+      id: String(pick(raw, 'id', 'Id') ?? `rec-${Date.now()}`),
+      nome: String(pick(raw, 'nome', 'Nome') ?? dto.nome),
+      tipo: (String(pick(raw, 'tipo', 'Tipo') ?? dto.tipo) as ReceptorSecundarioDto['tipo']),
+      lat: Number(pick(raw, 'lat', 'Lat') ?? dto.lat),
+      lng: Number(pick(raw, 'lng', 'Lng') ?? dto.lng),
+      regiaoDoca: String(pick(raw, 'regiaoDoca', 'RegiaoDoca') ?? dto.regiaoDoca),
+      endereco: String(pick(raw, 'endereco', 'Endereco') ?? dto.endereco),
+      capacidadeRecebimentoKg: Number(
+        pick(raw, 'capacidadeRecebimentoKg', 'CapacidadeRecebimentoKg') ??
+          dto.capacidadeRecebimentoKg
+      ),
+    };
+  }
+
+  await simulateNetworkDelay(70);
+  const created: ReceptorSecundarioDto = { ...dto, id: `rec-mock-${Date.now()}` };
+  receiversMockState = [...receiversMockState, created];
+  return created;
+}
+
+export async function atualizarReceptorSecundario(
+  id: string,
+  dto: ReceptorSecundarioDto
+): Promise<ReceptorSecundarioDto> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      `/receivers/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(dto),
+      }
+    );
+    carbonEventBus.emit('DATA_MUTATED', { source: 'PUT_RECEIVER', id });
+    return {
+      ...dto,
+      id: String(pick(raw, 'id', 'Id') ?? id),
+    };
+  }
+
+  await simulateNetworkDelay(70);
+  receiversMockState = receiversMockState.map((r) => (r.id === id ? dto : r));
+  return dto;
+}
+
+export async function removerReceptorSecundario(id: string): Promise<void> {
+  if (apiSourceMode === 'API') {
+    await fetchApiJson<void>(`/receivers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    carbonEventBus.emit('DATA_MUTATED', { source: 'DELETE_RECEIVER', id });
+    return;
+  }
+
+  await simulateNetworkDelay(70);
+  receiversMockState = receiversMockState.filter((r) => r.id !== id);
 }
 
 export async function restaurarParametrosPadrao(): Promise<ParametrosSistema> {
@@ -2091,6 +2600,81 @@ export interface UploadZipResponse {
 
 export type UploadProgressStage = 'uploading' | 'processing';
 
+export interface IngestionQueueStatus {
+  xmlsNaFila: number;
+  auditoriasNaFila: number;
+  auditoriasPendentesBanco: number;
+  totalPendentes: number;
+  concluido: boolean;
+}
+
+export async function obterStatusFilaIngestao(): Promise<IngestionQueueStatus> {
+  if (apiSourceMode !== 'API') {
+    return {
+      xmlsNaFila: 0,
+      auditoriasNaFila: 0,
+      auditoriasPendentesBanco: 0,
+      totalPendentes: 0,
+      concluido: true,
+    };
+  }
+
+  const raw = await fetchApiJson<Record<string, unknown>>('/ingestao/status');
+  const totalPendentes = Number(
+    pick(raw, 'totalPendentes', 'TotalPendentes') ?? 0
+  );
+  return {
+    xmlsNaFila: Number(pick(raw, 'xmlsNaFila', 'XmlsNaFila') ?? 0),
+    auditoriasNaFila: Number(
+      pick(raw, 'auditoriasNaFila', 'AuditoriasNaFila') ?? 0
+    ),
+    auditoriasPendentesBanco: Number(
+      pick(raw, 'auditoriasPendentesBanco', 'AuditoriasPendentesBanco') ?? 0
+    ),
+    totalPendentes,
+    concluido: Boolean(
+      pick(raw, 'concluido', 'Concluido') ?? totalPendentes === 0
+    ),
+  };
+}
+
+/**
+ * Polling curto e inteligente pós-upload: consulta /api/v1/ingestao/status a cada 1.2s
+ * apenas enquanto houver itens na fila/banco, encerrando automaticamente ao concluir.
+ */
+async function aguardarProcessamentoFila(
+  initialTotal: number,
+  onProgress?: (percent: number, stage: UploadProgressStage) => void,
+  maxWaitMs = 45000
+): Promise<void> {
+  const startedAt = Date.now();
+  const baseline = Math.max(1, initialTotal);
+
+  // Pequena pausa inicial para dar tempo ao FiscalIngestionWorker iniciar o consumo do lote
+  await new Promise((r) => setTimeout(r, 600));
+
+  while (Date.now() - startedAt < maxWaitMs) {
+    try {
+      const status = await obterStatusFilaIngestao();
+      if (status.concluido) {
+        onProgress?.(100, 'processing');
+        return;
+      }
+      const doneRatio = Math.max(
+        0,
+        Math.min(1, 1 - status.totalPendentes / baseline)
+      );
+      const pct = Math.min(99, 88 + Math.round(doneRatio * 11));
+      onProgress?.(pct, 'processing');
+    } catch {
+      // Se o endpoint de status oscilar, não aborta o fluxo do upload já aceito
+      return;
+    }
+
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+}
+
 export async function uploadZipIngestao(
   file: File,
   loteId?: string,
@@ -2103,11 +2687,14 @@ export async function uploadZipIngestao(
   }
 
   const url = `${apiBaseUrl}/ingestao/upload-zip`;
+  const hmacHeaders = await buildHmacHeaders('POST', url);
 
   const raw = await new Promise<Record<string, unknown>>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url, true);
     xhr.timeout = 120000;
+    xhr.setRequestHeader('X-Timestamp', hmacHeaders['X-Timestamp']);
+    xhr.setRequestHeader('X-Signature', hmacHeaders['X-Signature']);
 
     onProgress?.(5, 'uploading');
 
@@ -2130,7 +2717,7 @@ export async function uploadZipIngestao(
       if (xhr.status >= 200 && xhr.status < 300) {
         connectionState = 'online';
         lastApiError = null;
-        onProgress?.(100, 'processing');
+        onProgress?.(88, 'processing');
         try {
           resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {});
         } catch {
@@ -2191,14 +2778,323 @@ export async function uploadZipIngestao(
     xhr.send(formData);
   });
 
+  const totalEnfileirados = Number(
+    pick(raw, 'totalEnfileirados', 'TotalEnfileirados') ?? 0
+  );
+
+  if (totalEnfileirados > 0) {
+    await aguardarProcessamentoFila(totalEnfileirados, onProgress);
+  } else {
+    onProgress?.(100, 'processing');
+  }
+
   carbonEventBus.emit('DATA_MUTATED', { source: 'UPLOAD_ZIP' });
 
   return {
     loteId: String(pick(raw, 'loteId', 'LoteId') ?? loteId ?? ''),
-    totalEnfileirados: Number(pick(raw, 'totalEnfileirados', 'TotalEnfileirados') ?? 0),
+    totalEnfileirados,
     ignorados: Number(pick(raw, 'ignorados', 'Ignorados') ?? 0),
-    mensagem: String(pick(raw, 'mensagem', 'Mensagem') ?? 'Lote enviado com sucesso.'),
+    mensagem: String(pick(raw, 'mensagem', 'Mensagem') ?? 'Lote processado com sucesso.'),
   };
+}
+
+// ============================================================================
+// GRUPO F — Documentos Fiscais Importados (Listagem Paginada & Detalhe XML)
+// ============================================================================
+
+export type TipoDocumentoImportado = 'NFE_SAIDA' | 'NFE_DEVOLUCAO' | 'CTE_57';
+
+export interface ImportedDocumentRow {
+  id: string;
+  accessKey: string;
+  documentModel: number;
+  tipoDocumento: TipoDocumentoImportado;
+  numero: string;
+  natOp: string;
+  emitenteNome: string;
+  emitenteCnpj: string;
+  destinatarioNome: string;
+  destinatarioCnpj: string;
+  municipioUf: string;
+  dhEmi: string;
+  createdAt: string;
+  valorTotalBrl: number;
+  pesoTotalKg: number;
+  quantidadeItens: number;
+  processingStatus: string;
+  idGuidBlockAudit: string | null;
+  chavesReferenciadas: string[];
+  infCpl: string;
+}
+
+export interface PaginatedImportedDocumentsResult {
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  totalSaidas: number;
+  totalDevolucoes: number;
+  totalCtes: number;
+  items: ImportedDocumentRow[];
+}
+
+export interface ImportedDocumentDetail {
+  summary: ImportedDocumentRow;
+  itens: NfeItemEntityDto[];
+  xmlPreview: string;
+}
+
+export interface ImportedDocumentsFilter {
+  busca?: string;
+  tipo?: 'ALL' | TipoDocumentoImportado;
+  blocoId?: string | null;
+  dataInicio?: string;
+  dataFim?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+function normalizeImportedDocRow(raw: unknown, idx: number): ImportedDocumentRow {
+  const o = (raw as Record<string, unknown>) ?? {};
+  const tipoRaw = String(pick(o, 'tipoDocumento', 'TipoDocumento') ?? 'NFE_SAIDA').toUpperCase();
+  const tipoDocumento: TipoDocumentoImportado =
+    tipoRaw === 'NFE_DEVOLUCAO' || tipoRaw === 'CTE_57' ? tipoRaw : 'NFE_SAIDA';
+  const rawRefs = pick<unknown[]>(o, 'chavesReferenciadas', 'ChavesReferenciadas');
+  const rawBlock = pick<string>(o, 'idGuidBlockAudit', 'IdGuidBlockAudit');
+
+  return {
+    id: String(pick(o, 'id', 'Id') ?? `doc-${idx}`),
+    accessKey: String(pick(o, 'accessKey', 'AccessKey') ?? ''),
+    documentModel: Number(pick(o, 'documentModel', 'DocumentModel') ?? 55),
+    tipoDocumento,
+    numero: String(pick(o, 'numero', 'Numero') ?? '0'),
+    natOp: String(pick(o, 'natOp', 'NatOp') ?? ''),
+    emitenteNome: String(pick(o, 'emitenteNome', 'EmitenteNome') ?? 'Não informado'),
+    emitenteCnpj: String(pick(o, 'emitenteCnpj', 'EmitenteCnpj') ?? ''),
+    destinatarioNome: String(pick(o, 'destinatarioNome', 'DestinatarioNome') ?? 'Não informado'),
+    destinatarioCnpj: String(pick(o, 'destinatarioCnpj', 'DestinatarioCnpj') ?? ''),
+    municipioUf: String(pick(o, 'municipioUf', 'MunicipioUf') ?? '—'),
+    dhEmi: String(pick(o, 'dhEmi', 'DhEmi') ?? new Date().toISOString()),
+    createdAt: String(pick(o, 'createdAt', 'CreatedAt') ?? new Date().toISOString()),
+    valorTotalBrl: Number(pick(o, 'valorTotalBrl', 'ValorTotalBrl') ?? 0),
+    pesoTotalKg: Number(pick(o, 'pesoTotalKg', 'PesoTotalKg') ?? 0),
+    quantidadeItens: Number(pick(o, 'quantidadeItens', 'QuantidadeItens') ?? 0),
+    processingStatus: String(pick(o, 'processingStatus', 'ProcessingStatus') ?? 'Completed'),
+    idGuidBlockAudit: rawBlock ? String(rawBlock) : null,
+    chavesReferenciadas: Array.isArray(rawRefs) ? rawRefs.map(String) : [],
+    infCpl: String(pick(o, 'infCpl', 'InfCpl') ?? ''),
+  };
+}
+
+function buildMockImportedDocuments(): {
+  rows: ImportedDocumentRow[];
+  detailsById: Map<string, ImportedDocumentDetail>;
+} {
+  const rows: ImportedDocumentRow[] = [];
+  const detailsById = new Map<string, ImportedDocumentDetail>();
+
+  for (const blk of lineageBlocksState) {
+    const p = blk.parentSaleNfe;
+    const pRow: ImportedDocumentRow = {
+      id: p.id,
+      accessKey: p.accessKey,
+      documentModel: 55,
+      tipoDocumento: 'NFE_SAIDA',
+      numero: String(p.nNF),
+      natOp: p.natOp,
+      emitenteNome: p.emit.xNome,
+      emitenteCnpj: p.emit.cnpjCpf,
+      destinatarioNome: p.dest.xNome,
+      destinatarioCnpj: p.dest.cnpjCpf,
+      municipioUf: `${p.dest.xMun}/${p.dest.uf}`,
+      dhEmi: p.dhEmi,
+      createdAt: p.createdAt,
+      valorTotalBrl: p.itens.reduce((s, it) => s + it.vProd, 0),
+      pesoTotalKg:
+        p.volumes.reduce((s, v) => s + (v.pesoL ?? 0), 0) ||
+        p.itens.reduce((s, it) => s + it.qCom, 0),
+      quantidadeItens: p.itens.length,
+      processingStatus: p.processingStatus,
+      idGuidBlockAudit: blk.idGuidBlockAudit,
+      chavesReferenciadas: p.chavesNFeReferenciadas,
+      infCpl: p.infCpl,
+    };
+    rows.push(pRow);
+    detailsById.set(p.id, {
+      summary: pRow,
+      itens: p.itens,
+      xmlPreview: p.xmlRaw,
+    });
+
+    for (const r of blk.returnNfes) {
+      const rRow: ImportedDocumentRow = {
+        id: r.id,
+        accessKey: r.accessKey,
+        documentModel: 55,
+        tipoDocumento: 'NFE_DEVOLUCAO',
+        numero: String(r.nNF),
+        natOp: r.natOp,
+        emitenteNome: r.emit.xNome,
+        emitenteCnpj: r.emit.cnpjCpf,
+        destinatarioNome: r.dest.xNome,
+        destinatarioCnpj: r.dest.cnpjCpf,
+        municipioUf: `${r.emit.xMun}/${r.emit.uf}`,
+        dhEmi: r.dhEmi,
+        createdAt: r.createdAt,
+        valorTotalBrl: r.itens.reduce((s, it) => s + it.vProd, 0),
+        pesoTotalKg:
+          r.volumes.reduce((s, v) => s + (v.pesoL ?? 0), 0) ||
+          r.itens.reduce((s, it) => s + it.qCom, 0),
+        quantidadeItens: r.itens.length,
+        processingStatus: r.processingStatus,
+        idGuidBlockAudit: blk.idGuidBlockAudit,
+        chavesReferenciadas: r.chavesNFeReferenciadas,
+        infCpl: r.infCpl,
+      };
+      rows.push(rRow);
+      detailsById.set(r.id, {
+        summary: rRow,
+        itens: r.itens,
+        xmlPreview: r.xmlRaw,
+      });
+    }
+
+    for (const c of blk.freightCtes) {
+      const cRow: ImportedDocumentRow = {
+        id: c.id,
+        accessKey: c.accessKey,
+        documentModel: 57,
+        tipoDocumento: 'CTE_57',
+        numero: String(c.nCT),
+        natOp: c.proPred || 'TRANSPORTE RODOVIÁRIO (CT-e 57)',
+        emitenteNome: c.emitNome,
+        emitenteCnpj: c.emitDoc,
+        destinatarioNome: c.destDoc || '—',
+        destinatarioCnpj: c.destDoc,
+        municipioUf: `${c.xMunIni}/${c.ufIni} → ${c.xMunFim}/${c.ufFim}`,
+        dhEmi: c.dhEmi,
+        createdAt: c.createdAt,
+        valorTotalBrl: c.vTPrest || c.vCarga,
+        pesoTotalKg: c.qCargaKg,
+        quantidadeItens: c.chavesNFe.length,
+        processingStatus: c.processingStatus,
+        idGuidBlockAudit: blk.idGuidBlockAudit,
+        chavesReferenciadas: c.chavesNFe,
+        infCpl: c.proPred,
+      };
+      rows.push(cRow);
+      detailsById.set(c.id, {
+        summary: cRow,
+        itens: [],
+        xmlPreview: `<cteProc versao="4.00"><CTe><infCte Id="CTe${c.accessKey}"><ide><mod>57</mod><nCT>${c.nCT}</nCT></ide><vPrest><vTPrest>${c.vTPrest.toFixed(2)}</vTPrest></vPrest></infCte></CTe></cteProc>`,
+      });
+    }
+  }
+
+  return { rows, detailsById };
+}
+
+export async function listarDocumentosImportados(
+  filter: ImportedDocumentsFilter = {}
+): Promise<PaginatedImportedDocumentsResult> {
+  const page = Math.max(1, filter.page ?? 1);
+  const pageSize = Math.max(1, Math.min(100, filter.pageSize ?? 15));
+
+  if (apiSourceMode === 'API') {
+    const qs = new URLSearchParams();
+    qs.set('page', String(page));
+    qs.set('pageSize', String(pageSize));
+    if (filter.busca?.trim()) qs.set('busca', filter.busca.trim());
+    if (filter.tipo && filter.tipo !== 'ALL') qs.set('tipo', filter.tipo);
+    if (filter.blocoId) qs.set('blocoId', filter.blocoId);
+    if (filter.dataInicio) qs.set('dataInicio', filter.dataInicio);
+    if (filter.dataFim) qs.set('dataFim', filter.dataFim);
+
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      `/ingestao/documents?${qs.toString()}`
+    );
+    const rawItems = pick<unknown[]>(raw, 'items', 'Items');
+
+    return {
+      page: Number(pick(raw, 'page', 'Page') ?? page),
+      pageSize: Number(pick(raw, 'pageSize', 'PageSize') ?? pageSize),
+      totalCount: Number(pick(raw, 'totalCount', 'TotalCount') ?? 0),
+      totalPages: Number(pick(raw, 'totalPages', 'TotalPages') ?? 1),
+      totalSaidas: Number(pick(raw, 'totalSaidas', 'TotalSaidas') ?? 0),
+      totalDevolucoes: Number(pick(raw, 'totalDevolucoes', 'TotalDevolucoes') ?? 0),
+      totalCtes: Number(pick(raw, 'totalCtes', 'TotalCtes') ?? 0),
+      items: Array.isArray(rawItems)
+        ? rawItems.map((it, idx) => normalizeImportedDocRow(it, idx))
+        : [],
+    };
+  }
+
+  await simulateNetworkDelay(90);
+  const { rows } = buildMockImportedDocuments();
+  const totalSaidas = rows.filter((r) => r.tipoDocumento === 'NFE_SAIDA').length;
+  const totalDevolucoes = rows.filter((r) => r.tipoDocumento === 'NFE_DEVOLUCAO').length;
+  const totalCtes = rows.filter((r) => r.tipoDocumento === 'CTE_57').length;
+
+  let filtered = [...rows];
+  if (filter.tipo && filter.tipo !== 'ALL') {
+    filtered = filtered.filter((r) => r.tipoDocumento === filter.tipo);
+  }
+  if (filter.blocoId) {
+    filtered = filtered.filter((r) => r.idGuidBlockAudit === filter.blocoId);
+  }
+  if (filter.busca?.trim()) {
+    const q = filter.busca.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    filtered = filtered.filter(
+      (r) =>
+        r.accessKey.toLowerCase().includes(q) ||
+        (digits.length > 0 && r.accessKey.includes(digits)) ||
+        r.numero.toLowerCase().includes(q) ||
+        r.emitenteNome.toLowerCase().includes(q) ||
+        r.destinatarioNome.toLowerCase().includes(q) ||
+        (r.idGuidBlockAudit ?? '').toLowerCase().includes(q)
+    );
+  }
+
+  const totalCount = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  return {
+    page,
+    pageSize,
+    totalCount,
+    totalPages,
+    totalSaidas,
+    totalDevolucoes,
+    totalCtes,
+    items: paged,
+  };
+}
+
+export async function obterDetalheDocumentoImportado(
+  documentId: string
+): Promise<ImportedDocumentDetail | null> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      `/ingestao/documents/${encodeURIComponent(documentId)}`
+    );
+    const summary = normalizeImportedDocRow(
+      pick(raw, 'summary', 'Summary'),
+      0
+    );
+    const rawItens = pick<unknown[]>(raw, 'itens', 'Itens');
+    const itens = Array.isArray(rawItens)
+      ? rawItens.map((it, idx) => normalizeNfeItemStrict(it, summary.id, idx))
+      : [];
+    const xmlPreview = String(pick(raw, 'xmlPreview', 'XmlPreview') ?? '');
+
+    return { summary, itens, xmlPreview };
+  }
+
+  await simulateNetworkDelay(70);
+  const { detailsById } = buildMockImportedDocuments();
+  return detailsById.get(documentId) ?? null;
 }
 
 export { PARAMETROS_PADRAO, NOTAS_SAIDA_MOCK };

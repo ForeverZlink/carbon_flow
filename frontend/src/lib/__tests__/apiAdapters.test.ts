@@ -6,6 +6,7 @@ import {
   listarLineageBlocks,
   listarMatrizDevolucoes,
   normalizeDiscrepancyFlags,
+  computeHmacSignature,
   ApiError,
 } from '@/api/carbonApi';
 import {
@@ -184,6 +185,28 @@ describe('carbonApi — Alternância estrita entre API Real e Mock', () => {
     expect(blocks[0].returnNfes[0].nNF).toBe(19290);
     expect(blocks[0].freightCtes[0].nCT).toBe(551);
     expect(blocks[0].freightCtes[0].vTPrest).toBe(420.5);
+  });
+
+  it('assina automaticamente as requisições com cabeçalhos HMAC-SHA256 (X-Timestamp e X-Signature)', async () => {
+    setApiSourceMode('API');
+
+    let capturedHeaders: Record<string, string> = {};
+    globalThis.fetch = vi.fn(async (_url, init) => {
+      capturedHeaders = (init?.headers as Record<string, string>) ?? {};
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as typeof fetch;
+
+    await listarLineageBlocks();
+
+    expect(capturedHeaders['X-Timestamp']).toMatch(/^\d+$/);
+    expect(capturedHeaders['X-Signature']).toMatch(/^[0-9a-f]{64}$/);
+
+    const expected = await computeHmacSignature(
+      'GET',
+      '/api/v1/audits/lineage-blocks',
+      capturedHeaders['X-Timestamp']
+    );
+    expect(capturedHeaders['X-Signature']).toBe(expected.signature);
   });
 });
 

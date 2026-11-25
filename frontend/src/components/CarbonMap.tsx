@@ -21,6 +21,7 @@ import {
   Sprout,
   Loader2,
   AlertCircle,
+  MessageCircle,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui/primitives';
 import {
@@ -235,10 +236,10 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
     isApiMode && apiIsochrone
       ? apiIsochrone.vidaUtil
       : {
-          ...localVidaUtil,
-          vidaUtilBaseHoras: fatorProdutoSelecionado.vidaUtilBaseHoras,
-          tempReferenciaC: fatorProdutoSelecionado.tempReferenciaC,
-        };
+        ...localVidaUtil,
+        vidaUtilBaseHoras: fatorProdutoSelecionado.vidaUtilBaseHoras,
+        tempReferenciaC: fatorProdutoSelecionado.tempReferenciaC,
+      };
 
   const dadosIsocrona = useMemo(() => {
     if (!selectedSupplier) return null;
@@ -357,7 +358,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
 
   const tileUrl =
     mapStyle === 'light'
-      ? 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
+      ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
       : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
 
   return (
@@ -367,15 +368,15 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Mapa de Vida Útil (Q10 = 2) e Isócrona
+              Mapa de Resgate &amp; Tempo até Estragar
             </h3>
-            <Badge variant="sage" className="font-mono text-[10px]">
-              {isApiMode ? 'API /map/isochrone' : 'isócrona simulada'}
+            <Badge variant="sage" className="text-[10px]">
+              {isApiMode ? 'Tempo real' : 'Modo simulação'}
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Busque ou selecione uma doca para ver a janela térmica e os
-            receptores alcançáveis.
+            Selecione uma cidade ou cliente para ver o tempo restante da carga e
+            os locais próximos para revenda ou doação.
           </p>
         </div>
 
@@ -575,7 +576,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
         {/* Legenda */}
         <div className="absolute bottom-3 left-3 z-[400] rounded-xl border border-slate-200/80 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm p-3 text-[11px] space-y-1.5 shadow-subtle">
           <div className="font-semibold text-slate-800 dark:text-slate-100 pb-0.5">
-            Receptores na Isócrona
+            Locais de Destino Próximos
           </div>
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
@@ -657,29 +658,26 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
 
               {/* RELÓGIO DE VIDA ÚTIL RESTANTE (MODELO Q10 = 2) */}
               <div
-                className={`rounded-xl border p-3 space-y-2 ${
-                  vidaUtil.critico || vidaUtil.expirado
+                className={`rounded-xl border p-3 space-y-2 ${vidaUtil.critico || vidaUtil.expirado
                     ? 'border-crimson-300 dark:border-red-900/60 bg-crimson-50/70 dark:bg-red-950/30'
                     : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60'
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1">
                     <Clock
-                      className={`h-3.5 w-3.5 ${
-                        vidaUtil.critico
+                      className={`h-3.5 w-3.5 ${vidaUtil.critico
                           ? 'text-crimson-600 dark:text-red-400'
                           : 'text-emerald-700 dark:text-emerald-400'
-                      }`}
+                        }`}
                     />
-                    Vida Útil (Q10 = 2)
+                    Tempo até Estragar
                   </span>
                   <span
-                    className={`font-mono text-xs font-bold ${
-                      vidaUtil.critico || vidaUtil.expirado
+                    className={`font-mono text-xs font-bold ${vidaUtil.critico || vidaUtil.expirado
                         ? 'text-crimson-700 dark:text-red-400'
                         : 'text-emerald-800 dark:text-emerald-400'
-                    }`}
+                      }`}
                   >
                     {vidaUtil.formatado}
                   </span>
@@ -687,13 +685,12 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
 
                 <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                   <div
-                    className={`h-full transition-all duration-300 ${
-                      vidaUtil.critico || vidaUtil.expirado
+                    className={`h-full transition-all duration-300 ${vidaUtil.critico || vidaUtil.expirado
                         ? 'bg-crimson-600'
                         : vidaUtil.alerta
-                        ? 'bg-amber-500'
-                        : 'bg-emerald-600'
-                    }`}
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-600'
+                      }`}
                     style={{ width: `${vidaUtil.percentualRestante}%` }}
                   />
                 </div>
@@ -754,16 +751,16 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                   <div className="flex items-center justify-between text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     <span className="inline-flex items-center gap-1">
                       <Navigation className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
-                      Receptores na Janela ({dadosIsocrona.alcancaveis.length})
+                      Locais Alcançáveis ({dadosIsocrona.alcancaveis.length})
                     </span>
                     <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                      Raio ~{dadosIsocrona.isocrona.raioMedioKm} km
+                      Alcance ~{dadosIsocrona.isocrona.raioMedioKm} km
                     </span>
                   </div>
 
                   {dadosIsocrona.alcancaveis.length === 0 ? (
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 py-2">
-                      Nenhum receptor alcançável dentro da janela térmica atual.
+                      Nenhum local alcançável dentro do tempo restante da carga.
                     </p>
                   ) : (
                     <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
@@ -775,11 +772,10 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                           <div
                             key={rec.id}
                             onClick={() => setSelectedReceptorId(rec.id)}
-                            className={`cursor-pointer rounded-lg border p-2 text-xs transition-colors flex items-center justify-between gap-2 ${
-                              isSel
+                            className={`cursor-pointer rounded-lg border p-2 text-xs transition-colors flex items-center justify-between gap-2 ${isSel
                                 ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40'
                                 : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'
-                            }`}
+                              }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <Icon className="h-3.5 w-3.5 text-slate-700 dark:text-slate-300 shrink-0" />
@@ -803,6 +799,61 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                 </div>
               )}
 
+              {selectedReceptor && (() => {
+                const pesoEstimadoKg = Math.max(
+                  150,
+                  Math.round(selectedSupplier.pesoTotalTon * 1000)
+                );
+                const valorOriginalEstimado =
+                  selectedSupplier.prejuizoMercadoriaBRL > 0
+                    ? selectedSupplier.prejuizoMercadoriaBRL
+                    : pesoEstimadoKg *
+                    fatorProdutoSelecionado.precoReferenciaBrlKg;
+                const valorRecuperavel = Math.round(valorOriginalEstimado * 0.7);
+                const isDonation =
+                  selectedReceptor.tipo === 'BANCO_ALIMENTOS' ||
+                  selectedReceptor.tipo === 'COMPOSTAGEM';
+
+                const whatsappMsg = isDonation
+                  ? `Olá, ${selectedReceptor.nome}! Temos uma carga disponível para retirada/entrega imediata: ${selectedSupplier.insumo} (~${pesoEstimadoKg} kg) próximo a ${selectedSupplier.cidade} (${selectedReceptor.distanciaKm} km • ~${selectedReceptor.tempoEstimadoMinutos} min). Tempo estimado até estragar: ${vidaUtil.formatado} (${tempBauC}°C). Podemos direcionar para vocês?`
+                  : `Olá, ${selectedReceptor.nome}! Oferta relâmpago de carga próxima a ${selectedSupplier.cidade} (${selectedReceptor.distanciaKm} km • ~${selectedReceptor.tempoEstimadoMinutos} min): ${selectedSupplier.insumo} (~${pesoEstimadoKg} kg) com 30% OFF — valor estimado R$ ${valorRecuperavel.toLocaleString('pt-BR')}. Tempo restante de validade: ${vidaUtil.formatado} (${tempBauC}°C). Tem interesse na retirada/recebimento imediato?`;
+
+                const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
+                  whatsappMsg
+                )}`;
+
+                return (
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/30 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-emerald-900 dark:text-emerald-200 truncate">
+                        Destino: {selectedReceptor.nome}
+                      </span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                        {isDonation
+                          ? 'Zero Desperdício'
+                          : `~R$ ${valorRecuperavel.toLocaleString('pt-BR')}`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {isDonation
+                        ? `Evita descarte em aterro (~${pesoEstimadoKg} kg) a ${selectedReceptor.tempoEstimadoMinutos} min da doca.`
+                        : `Recupera até 70% do valor da carga (~${pesoEstimadoKg} kg) antes de estragar.`}
+                    </p>
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-2 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      {isDonation
+                        ? 'Acionar Recebimento no WhatsApp'
+                        : 'Enviar Oferta no WhatsApp (30% OFF)'}
+                    </a>
+                  </div>
+                );
+              })()}
+
               <div className="flex gap-2 pt-1">
                 <Button
                   variant="outline"
@@ -810,7 +861,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                   className="flex-1 text-xs"
                   onClick={() => onFilterAuditBySupplier(selectedSupplier.id)}
                 >
-                  Auditar NF-es
+                  Conferir Notas
                 </Button>
                 <Button
                   variant="primary"
@@ -818,7 +869,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                   className="flex-1 text-xs"
                   onClick={onOpenSimulator}
                 >
-                  Acionar Rota
+                  Registrar Destino
                 </Button>
               </div>
             </motion.div>

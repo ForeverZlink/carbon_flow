@@ -19,10 +19,9 @@ import { SidebarNav, NavigationTab } from '@/components/SidebarNav';
 import { UploadDropzone } from '@/components/UploadDropzone';
 import { KpiSummary } from '@/components/KpiSummary';
 import { CarbonMap } from '@/components/CarbonMap';
-import { SupplierSimulator } from '@/components/SupplierSimulator';
 import { AnalyticsCharts } from '@/components/AnalyticsCharts';
-import { ReportsView } from '@/components/ReportsView';
 import { CriticalIncidentsQueue } from '@/components/CriticalIncidentsQueue';
+import { ClientProfitabilityCard } from '@/components/ClientProfitabilityCard';
 import { TriageModal } from '@/components/TriageModal';
 import { ManualIncidentModal } from '@/components/ManualIncidentModal';
 import { FiscalLineageView } from '@/components/FiscalLineageView';
@@ -71,43 +70,34 @@ import {
   TriageResolution,
 } from '@/types/carbon';
 import { FiscalLineageBlock } from '@/types/efEntities';
+import { FISCAL_LINEAGE_BLOCKS } from '@/mocks/efChainDataset';
 import { formatCurrency } from '@/lib/utils';
 
 const TAB_META: Record<NavigationTab, { title: string; subtitle: string }> = {
   overview: {
     title: 'Visão Geral',
     subtitle:
-      'Custo climático e financeiro da quebra de perecíveis (alimento, metano e frete morto).',
-  },
-  audit: {
-    title: 'Auditoria & Cadeia Fiscal',
-    subtitle:
-      'Quadro interativo de documentos vinculados (NF-e 55 + CT-e 57) e matriz de integridade R01–R12.',
+      'Quanto dinheiro e quantos alimentos estão em risco nas devoluções — e o impacto climático evitável.',
   },
   ingestion: {
-    title: 'Importar XMLs',
+    title: 'Importar Notas Fiscais (XML)',
     subtitle:
-      'Envie lotes de NF-e de Saída, Devolução e CT-e para cruzamento via <refNFe>.',
+      'Envie o arquivo .ZIP com suas notas fiscais e consulte qualquer documento pela chave de 44 dígitos.',
+  },
+  audit: {
+    title: 'Conferência de Devoluções',
+    subtitle:
+      'Compara automaticamente a Nota de Venda com a Nota de Devolução para detectar cobranças indevidas.',
   },
   map: {
-    title: 'Mapa & Vida Útil',
+    title: 'Mapa de Resgate de Cargas',
     subtitle:
-      'Rotas críticas, relógio de vida útil (Q10 = 2) e receptores alcançáveis na isócrona.',
-  },
-  simulator: {
-    title: 'Prevenção & Rota',
-    subtitle:
-      'Simule travas preventivas (Tempo 1) e escoamento rápido na doca (Tempo 2).',
-  },
-  reports: {
-    title: 'Laudos & Evidências',
-    subtitle:
-      'Laudo oficial em PDF com SHA-256 + QR Code, planilha XLSX e minutas pré-preenchidas.',
+      'Veja quanto tempo falta para a carga estragar e quais locais próximos podem comprar ou receber o alimento.',
   },
   parameters: {
-    title: 'Parâmetros & Fatores',
+    title: 'Configurações & Fatores',
     subtitle:
-      'Fatores de emissão por NCM, transporte, StopWords e parâmetros científicos.',
+      'Conexão com a API, fatores de carbono, locais de destino e reprocessamento do histórico.',
   },
 };
 
@@ -660,13 +650,6 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Seletor explícito de Fonte de Dados: API Real vs Mock */}
-            <DataSourceSwitcher
-              status={apiStatus}
-              onModeChanged={handleDataSourceModeChanged}
-              onRefreshData={() => void loadApiDashboardData()}
-            />
-
             {/* Alternar Modo Claro / Escuro */}
             <button
               type="button"
@@ -773,19 +756,31 @@ export function App() {
               </p>
             </div>
 
-            {isApiMode && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={apiLoading}
-                onClick={() => void loadApiDashboardData()}
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${apiLoading ? 'animate-spin' : ''}`}
-                />
-                Atualizar da API
-              </Button>
-            )}
+            <div className="flex items-center gap-2">
+              {activeTab === 'overview' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportPDF}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Exportar Laudo ESG (PDF)
+                </Button>
+              )}
+              {isApiMode && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={apiLoading}
+                  onClick={() => void loadApiDashboardData()}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${apiLoading ? 'animate-spin' : ''}`}
+                  />
+                  Atualizar da API
+                </Button>
+              )}
+            </div>
           </div>
 
           {/* Banner de erro global quando em modo API Real e a API está indisponível */}
@@ -847,6 +842,11 @@ export function App() {
                     onOpenTriage={(inc) => setTriageModalIncident(inc)}
                     onOpenManualModal={() => setManualModalOpen(true)}
                   />
+                  <ClientProfitabilityCard
+                    blocks={isApiMode ? apiBlocks : FISCAL_LINEAGE_BLOCKS}
+                    loading={isApiMode && apiLoading}
+                    onInspectClientAudit={() => setActiveTab('audit')}
+                  />
                   <AnalyticsCharts
                     suppliers={currentSuppliers}
                     monthlyData={monthlyTrendData}
@@ -882,7 +882,23 @@ export function App() {
                         setSelectedSupplierId(sup ? sup.id : null)
                       }
                       onFilterAuditBySupplier={handleFilterAuditBySupplier}
-                      onOpenSimulator={() => setActiveTab('simulator')}
+                      onOpenSimulator={() => {
+                        const sup = currentSuppliers.find(
+                          (s) => s.id === selectedSupplierId
+                        );
+                        const matching = sup
+                          ? incidents.find((inc) =>
+                              inc.clientName
+                                .toLowerCase()
+                                .includes(sup.cidade.toLowerCase())
+                            )
+                          : incidents[0];
+                        if (matching) {
+                          setTriageModalIncident(matching);
+                        } else {
+                          setManualModalOpen(true);
+                        }
+                      }}
                     />
                   </div>
 
@@ -1012,51 +1028,7 @@ export function App() {
                 </div>
               )}
 
-              {/* 4. PREVENÇÃO & ROTA */}
-              {activeTab === 'simulator' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-                    <div className="xl:col-span-6">
-                      <SupplierSimulator
-                        scenarios={WHAT_IF_SCENARIOS}
-                        activeScenarioIds={activeScenarioIds}
-                        onToggleScenario={handleToggleScenario}
-                        onResetScenarios={() => {
-                          setActiveScenarioIds([]);
-                          setSelectedSupplierId(null);
-                        }}
-                      />
-                    </div>
-
-                    <div className="xl:col-span-6 flex flex-col">
-                      <CarbonMap
-                        suppliers={currentSuppliers}
-                        selectedSupplierId={selectedSupplierId}
-                        onSelectSupplier={(sup) =>
-                          setSelectedSupplierId(sup ? sup.id : null)
-                        }
-                        onFilterAuditBySupplier={handleFilterAuditBySupplier}
-                        onOpenSimulator={() => {
-                          if (
-                            !activeScenarioIds.includes('scen-steel-campinas')
-                          ) {
-                            handleToggleScenario('scen-steel-campinas');
-                          }
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <CriticalIncidentsQueue
-                    incidents={incidents}
-                    loading={isApiMode && apiLoading}
-                    onOpenTriage={(inc) => setTriageModalIncident(inc)}
-                    onOpenManualModal={() => setManualModalOpen(true)}
-                  />
-                </div>
-              )}
-
-              {/* 5. AUDITORIA & CADEIA FISCAL */}
+              {/* 4. AUDITORIA FISCAL */}
               {activeTab === 'audit' && (
                 <FiscalLineageView
                   supplierFilterId={supplierTableFilterId}
@@ -1064,26 +1036,32 @@ export function App() {
                 />
               )}
 
-              {/* 6. LAUDOS & EVIDÊNCIAS */}
-              {activeTab === 'reports' && (
-                <ReportsView
-                  kpis={kpiSummary}
-                  suppliers={currentSuppliers}
-                  records={currentAuditRecords}
-                  activeScenarios={activeScenarios}
-                  onExportXLSX={handleExportXLSX}
-                  onExportPDF={handleExportPDF}
-                />
-              )}
-
-              {/* 7. PARÂMETROS & FATORES */}
+              {/* 5. CONFIGURAÇÕES & PARÂMETROS */}
               {activeTab === 'parameters' && (
-                <ParametersView
-                  onParametersChanged={() => {
-                    setParamRevision((r) => r + 1);
-                    showToast('Parâmetros atualizados! KPIs recalculados.');
-                  }}
-                />
+                <div className="space-y-6">
+                  <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Fonte de Dados & Conexão com Back-end
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Alterne entre a API .NET real e os dados mockados locais para testes.
+                      </p>
+                    </div>
+                    <DataSourceSwitcher
+                      status={apiStatus}
+                      onModeChanged={handleDataSourceModeChanged}
+                      onRefreshData={() => void loadApiDashboardData()}
+                    />
+                  </Card>
+
+                  <ParametersView
+                    onParametersChanged={() => {
+                      setParamRevision((r) => r + 1);
+                      showToast('Parâmetros atualizados! KPIs recalculados.');
+                    }}
+                  />
+                </div>
               )}
             </motion.div>
           </AnimatePresence>
@@ -1106,27 +1084,29 @@ export function App() {
         onAddIncident={handleAddManualIncident}
       />
 
-      {/* Barra Flutuante Recolhível de Modo Demo + Celular do Motorista */}
-      <DemoControlBar
-        onSimulatedRecusa={(detail, incident) => {
-          handleAddManualIncident(incident);
-          if (currentSuppliers[0]) {
-            setSelectedSupplierId(currentSuppliers[0].id);
-          }
-          setActiveTab('map');
-          showToast(
-            `Recusa na doca detectada! Isócrona calculada (${detail.receptorRecomendado.tempoEstimadoMinutos} min até ${detail.receptorRecomendado.nome}).`
-          );
-        }}
-        onInjectedSuspiciousDevolucao={(dev) => {
-          setActiveTab('audit');
-          showToast(
-            `Devolução suspeita Nº ${dev.numeroNfe} injetada (Score ${dev.score}/100 • ${dev.falhas.length} falhas).`
-          );
-        }}
-        onOpenTriageForIncident={(inc) => setTriageModalIncident(inc)}
-        onNotifyError={(msg) => showToast(msg, 'error')}
-      />
+      {/* Barra de Simulação Demo: visível apenas em Configurações ou modo Mock para manter o pitch limpo */}
+      {(activeTab === 'parameters' || !isApiMode) && (
+        <DemoControlBar
+          onSimulatedRecusa={(detail, incident) => {
+            handleAddManualIncident(incident);
+            if (currentSuppliers[0]) {
+              setSelectedSupplierId(currentSuppliers[0].id);
+            }
+            setActiveTab('map');
+            showToast(
+              `Recusa na doca detectada! Isócrona calculada (${detail.receptorRecomendado.tempoEstimadoMinutos} min até ${detail.receptorRecomendado.nome}).`
+            );
+          }}
+          onInjectedSuspiciousDevolucao={(dev) => {
+            setActiveTab('audit');
+            showToast(
+              `Devolução suspeita Nº ${dev.numeroNfe} injetada (Score ${dev.score}/100 • ${dev.falhas.length} falhas).`
+            );
+          }}
+          onOpenTriageForIncident={(inc) => setTriageModalIncident(inc)}
+          onNotifyError={(msg) => showToast(msg, 'error')}
+        />
+      )}
     </div>
   );
 }

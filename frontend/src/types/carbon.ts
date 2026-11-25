@@ -30,6 +30,9 @@ export interface TriageResolution {
 
 export interface RefusedLoadIncident {
   id: string;
+  auditId?: string;
+  auditItemId?: string;
+  blockId?: string;
   source: 'XML_NFE' | 'MANUAL_DOCK';
   nfeNumber: string;
   accessKey: string;

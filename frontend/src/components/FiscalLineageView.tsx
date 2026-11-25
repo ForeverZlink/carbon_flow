@@ -825,34 +825,34 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card className="p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Devolvido sem Lastro</span>
+            <span>Valor com Divergência</span>
             <ShieldAlert className="h-4 w-4 text-crimson-600 dark:text-red-400" />
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-crimson-700 dark:text-red-400">
             {formatCurrency(effectiveSemLastroBrl)}
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            {resumoAuditoria?.devolucoesSemLastroCount ?? 0} nota(s) com falha
-            Crítica/Alta
+            {resumoAuditoria?.devolucoesSemLastroCount ?? 0} nota(s) com alerta
+            grave
           </p>
         </Card>
 
         <Card className="p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Devoluções Auditadas</span>
+            <span>Devoluções Conferidas</span>
             <FileText className="h-4 w-4 text-slate-600 dark:text-slate-400" />
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
             {resumoAuditoria?.totalAuditadas ?? 0}
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Vinculadas por chave de 44 dígitos
+            Cruzadas pela chave da nota
           </p>
         </Card>
 
         <Card className="p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>% com Suspeita</span>
+            <span>% com Alerta</span>
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -865,7 +865,7 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
 
         <Card className="p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Score Médio</span>
+            <span>Confiabilidade Média</span>
             <Scale className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
           </div>
           <div className="mt-1.5 flex items-baseline gap-1.5">
@@ -875,7 +875,7 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
             <span className="text-xs text-slate-400 font-mono">/ 100</span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Ponderado por severidade
+            Quanto maior, menos erros na nota
           </p>
         </Card>
       </div>
@@ -1514,11 +1514,14 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                                   aria-label={`Destino de descarte para ${item.productDescription}`}
                                   className="h-8 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] text-slate-800 dark:text-slate-200 focus:border-emerald-600 focus:outline-none disabled:opacity-60"
                                 >
-                                  <option value="Landfill">Aterro</option>
+                                  <option value="Landfill">Aterro (com retorno)</option>
+                                  <option value="StoreDisposalNoReturn">
+                                    Descarte em Loja (sem retorno)
+                                  </option>
                                   <option value="Composting">Compostagem</option>
                                   <option value="FoodBankDonation">Doação</option>
                                   <option value="DiscountRedirection">
-                                    Redirecionamento
+                                    Revenda Rápida
                                   </option>
                                 </select>
                                 {updatingItemId === item.id && (

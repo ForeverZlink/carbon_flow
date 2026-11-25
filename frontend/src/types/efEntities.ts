@@ -42,7 +42,8 @@ export type DisposalDestination =
   | 'Landfill'
   | 'Composting'
   | 'FoodBankDonation'
-  | 'DiscountRedirection';
+  | 'DiscountRedirection'
+  | 'StoreDisposalNoReturn';
 
 export interface FiscalDocumentEntityDto {
   id: string;
@@ -245,7 +246,7 @@ export interface EmissionFactorEntityDto {
 
 export interface TransportEmissionFactorEntityDto {
   id: string;
-  code: 'DRY_TRUCK' | 'REFRIGERATED_TRUCK';
+  code: string;
   description: string;
   co2ePerTonKm: number;
   sourceReference: string;
