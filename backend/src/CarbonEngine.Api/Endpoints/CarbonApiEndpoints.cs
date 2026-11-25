@@ -470,6 +470,7 @@ public static class CarbonApiEndpoints
             var result = await service.ReprocessAuditHistoryAsync(ct);
             return Results.Ok(result);
         })
+        .RequireRateLimiting("HeavyOperations")
         .WithName("ReprocessAuditHistory")
         .WithTags("Grupo E - Parâmetros Científicos & Fatores")
         .Produces<ReprocessHistoryResponse>(StatusCodes.Status200OK);

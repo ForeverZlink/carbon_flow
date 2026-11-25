@@ -4,8 +4,12 @@ using CarbonEngine.Core.Domain;
 using CarbonEngine.Core.Queues;
 using CarbonEngine.Core.Security;
 using CarbonEngine.Infrastructure;
+using CarbonEngine.Infrastructure.Entities;
+using CarbonEngine.Infrastructure.Persistence;
+using CarbonEngine.Queues;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace CarbonEngine.Api.Endpoints;
 
@@ -112,8 +116,37 @@ public static class IngestionEndpoints
             });
         })
         .DisableAntiforgery()
+        .RequireRateLimiting("HeavyOperations")
         .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes))
         .WithMetadata(new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxUploadBytes });
+
+        // Endpoint leve para polling temporário pós-upload (encerra no cliente assim que concluido == true)
+        app.MapGet("/api/v1/ingestao/status", async (
+            [FromServices] IFiscalIngestionQueue ingestionQueue,
+            [FromServices] IReturnAuditQueue auditQueue,
+            [FromServices] CarbonDbContext dbContext,
+            CancellationToken ct) =>
+        {
+            int xmlsNaFila = ingestionQueue.PendingCount;
+            int auditoriasNaFila = auditQueue.PendingCount;
+            int auditoriasPendentesBanco = await dbContext.AuditEntities
+                .AsNoTracking()
+                .CountAsync(a => a.Active && a.ProcessingStatus != ProcessingStatus.Completed && a.ProcessingStatus != ProcessingStatus.Failed, ct);
+
+            int totalPendentes = xmlsNaFila + auditoriasNaFila + auditoriasPendentesBanco;
+
+            return Results.Ok(new
+            {
+                xmlsNaFila,
+                auditoriasNaFila,
+                auditoriasPendentesBanco,
+                totalPendentes,
+                concluido = totalPendentes == 0,
+                verificadoEmUtc = DateTimeOffset.UtcNow
+            });
+        })
+        .WithName("GetIngestionQueueStatus")
+        .WithTags("Grupo F - Documentos Fiscais Importados");
     }
 
     private static bool IsXmlValido(ZipArchiveEntry entry)
