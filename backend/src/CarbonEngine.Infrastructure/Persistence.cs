@@ -20,6 +20,7 @@ public class CarbonDbContext(DbContextOptions<CarbonDbContext> options) : DbCont
     public DbSet<RouteDistanceCacheEntity> RouteDistanceCache => Set<RouteDistanceCacheEntity>();
     public DbSet<SecondaryReceiverEntity> SecondaryReceivers => Set<SecondaryReceiverEntity>();
     public DbSet<SystemSettingEntity> SystemSettings => Set<SystemSettingEntity>();
+    public DbSet<DockCheckinEntity> DockCheckins => Set<DockCheckinEntity>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
