@@ -74,7 +74,13 @@ public record NfeItemRaw(
     decimal qCom,
     decimal vProd,
     string? cEAN,
-    int det
+    int det,
+    decimal vDesc = 0m,
+    decimal vFrete = 0m,
+    decimal vSeg = 0m,
+    decimal vOutro = 0m,
+    decimal vIpi = 0m,
+    decimal vIcmsSt = 0m
 );
 
 // Retorno específico da NF-e (modelo 55)
