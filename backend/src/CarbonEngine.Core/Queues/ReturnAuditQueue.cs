@@ -1,9 +1,10 @@
-﻿using System.Threading.Channels;
+using System.Threading.Channels;
 
 namespace CarbonEngine.Queues;
 
 public interface IReturnAuditQueue
 {
+    int PendingCount { get; }
     ValueTask EnqueueAsync(Guid documentId, CancellationToken ct = default);
     IAsyncEnumerable<Guid> ReadAllAsync(CancellationToken ct = default);
 }
@@ -16,6 +17,8 @@ public sealed class ReturnAuditQueue : IReturnAuditQueue
         SingleReader = false,
         SingleWriter = false
     });
+
+    public int PendingCount => _channel.Reader.Count;
 
     public ValueTask EnqueueAsync(Guid documentId, CancellationToken ct = default)
         => _channel.Writer.WriteAsync(documentId, ct);

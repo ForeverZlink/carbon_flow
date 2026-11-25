@@ -1,10 +1,11 @@
-﻿using System.Threading.Channels;
+using System.Threading.Channels;
 using CarbonEngine.Core.Domain;
 
 namespace CarbonEngine.Core.Queues;
 
 public interface IFiscalIngestionQueue
 {
+    int PendingCount { get; }
     ValueTask EnqueueAsync(FiscalXmlItem item, CancellationToken ct = default);
     IAsyncEnumerable<FiscalXmlItem> ReadAllAsync(CancellationToken ct = default);
 }
@@ -12,6 +13,8 @@ public interface IFiscalIngestionQueue
 public sealed class FiscalIngestionQueue : IFiscalIngestionQueue
 {
     private readonly Channel<FiscalXmlItem> _channel;
+
+    public int PendingCount => _channel.Reader.Count;
 
     public FiscalIngestionQueue(int capacity = 5000)
     {
