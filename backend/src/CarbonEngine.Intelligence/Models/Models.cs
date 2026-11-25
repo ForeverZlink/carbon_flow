@@ -10,10 +10,24 @@ public record FiscalItemInput(
     string XProd,
     string UCom,
     decimal QCom,
-    decimal VProd
+    decimal VProd,
+    decimal VDesc = 0m,
+    decimal VFrete = 0m,
+    decimal VSeg = 0m,
+    decimal VOutro = 0m,
+    decimal VIpi = 0m,
+    decimal VIcmsSt = 0m
 )
 {
     public decimal UnitPrice => QCom > 0 ? Math.Round(VProd / QCom, 4) : 0m;
+
+    /// <summary>
+    /// Valor líquido da linha considerando descontos comerciais, frete/seguro/despesas acessórias e IPI/ICMS-ST destacados.
+    /// Evita falsos positivos na regra R06 quando a devolução embute ou destaca rateios proporcionais.
+    /// </summary>
+    public decimal NetLineTotal => Math.Max(0m, VProd - VDesc + VFrete + VSeg + VOutro + VIpi + VIcmsSt);
+
+    public decimal NetUnitPrice => QCom > 0 ? Math.Round(NetLineTotal / QCom, 4) : 0m;
 }
 
 public record FiscalNoteInput(

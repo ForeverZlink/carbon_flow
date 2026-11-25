@@ -65,7 +65,13 @@ public static class FiscalDocumentMapper
                 UCom = p.uCom,
                 QCom = p.qCom,
                 VProd = p.vProd,
-                CEAN = p.cEAN,
+                VDesc = p.vDesc,
+                VFrete = p.vFrete,
+                VSeg = p.vSeg,
+                VOutro = p.vOutro,
+                VIpi = p.vIpi,
+                VIcmsSt = p.vIcmsSt,
+                CEAN = p.cEAN ?? string.Empty,
                 NItem = p.det
             }).ToList()
         },

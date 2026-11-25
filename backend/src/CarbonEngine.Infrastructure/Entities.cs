@@ -110,6 +110,12 @@ public class NfeItemEntity
     public string UCom { get; set; } = string.Empty;
     public decimal QCom { get; set; }
     public decimal VProd { get; set; }
+    public decimal VDesc { get; set; }
+    public decimal VFrete { get; set; }
+    public decimal VSeg { get; set; }
+    public decimal VOutro { get; set; }
+    public decimal VIpi { get; set; }
+    public decimal VIcmsSt { get; set; }
     public string CEAN { get; set; } = string.Empty;
 
 }
@@ -218,11 +224,11 @@ public class AuditItemEntity
     public ItemMatchStrategy MatchStrategy { get; set; } = ItemMatchStrategy.Unmatched;
     public AuditDiscrepancyFlags DiscrepancyFlags { get; set; } = AuditDiscrepancyFlags.None;
 
-    // Impacto Ambiental (Escopo 3 em kg CO2e)
+    // Impacto Ambiental: TotalCo2eKg operacional soma apenas Frete + Descarte (sem dupla contagem com Cat. 1 Produção Embutida)
     public decimal EmbeddedFoodCo2eKg { get; set; }
     public decimal DeadFreightCo2eKg { get; set; }
     public decimal DisposalCo2eKg { get; set; }
-    public decimal TotalCo2eKg => EmbeddedFoodCo2eKg + DeadFreightCo2eKg + DisposalCo2eKg;
+    public decimal TotalCo2eKg => DeadFreightCo2eKg + DisposalCo2eKg;
 
     public DisposalDestination DisposalDestination { get; set; } = DisposalDestination.Landfill;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -306,4 +312,21 @@ public class SystemSettingEntity
     public decimal DiscountRecoveryPct { get; set; } = 72m;
     public decimal CompostingCh4AbatementPct { get; set; } = 85m;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class DockCheckinEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid AuditId { get; set; }
+    public Guid BlockAuditId { get; set; }
+    public string? ReturnNfeAccessKey { get; set; }
+    public string PhysicalStatus { get; set; } = "ARRIVED_AT_DOCK"; // ARRIVED_AT_DOCK | RETAINED_AT_CLIENT | NO_PHYSICAL_ENTRY | DISPOSED_AT_STORE
+    public decimal ScaleWeightKg { get; set; }
+    public decimal MeasuredTempC { get; set; }
+    public string SanitaryCondition { get; set; } = "HUMAN_CONSUMPTION"; // HUMAN_CONSUMPTION | INDUSTRIAL_PROCESSING | CONDEMNED
+    public string? VehiclePlate { get; set; }
+    public string? RomaneioNumber { get; set; }
+    public string InspectorName { get; set; } = "Conferência Portaria/Doca";
+    public string? Notes { get; set; }
+    public DateTimeOffset CheckedInAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }

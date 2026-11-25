@@ -115,6 +115,12 @@ public class NfeItemConfiguration : IEntityTypeConfiguration<NfeItemEntity>
         builder.Property(x => x.UCom).HasMaxLength(10);
         builder.Property(x => x.QCom).HasPrecision(15, 4);
         builder.Property(x => x.VProd).HasPrecision(15, 2);
+        builder.Property(x => x.VDesc).HasPrecision(15, 2).HasDefaultValue(0m);
+        builder.Property(x => x.VFrete).HasPrecision(15, 2).HasDefaultValue(0m);
+        builder.Property(x => x.VSeg).HasPrecision(15, 2).HasDefaultValue(0m);
+        builder.Property(x => x.VOutro).HasPrecision(15, 2).HasDefaultValue(0m);
+        builder.Property(x => x.VIpi).HasPrecision(15, 2).HasDefaultValue(0m);
+        builder.Property(x => x.VIcmsSt).HasPrecision(15, 2).HasDefaultValue(0m);
         builder.Property(x => x.CEAN).HasMaxLength(120);
         builder.HasIndex(x => x.NCM);
         builder.Property(x => x.NItem);
@@ -407,5 +413,26 @@ public class SystemSettingConfiguration : IEntityTypeConfiguration<SystemSetting
         builder.Property(x => x.GwpFonte).HasMaxLength(160).IsRequired();
         builder.Property(x => x.DiscountRecoveryPct).HasPrecision(5, 2);
         builder.Property(x => x.CompostingCh4AbatementPct).HasPrecision(5, 2);
+    }
+}
+
+public class DockCheckinConfiguration : IEntityTypeConfiguration<DockCheckinEntity>
+{
+    public void Configure(EntityTypeBuilder<DockCheckinEntity> builder)
+    {
+        builder.ToTable("dock_checkins");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.ReturnNfeAccessKey).HasMaxLength(44);
+        builder.Property(x => x.PhysicalStatus).HasMaxLength(40).IsRequired();
+        builder.Property(x => x.ScaleWeightKg).HasPrecision(15, 3);
+        builder.Property(x => x.MeasuredTempC).HasPrecision(6, 2);
+        builder.Property(x => x.SanitaryCondition).HasMaxLength(40).IsRequired();
+        builder.Property(x => x.VehiclePlate).HasMaxLength(16);
+        builder.Property(x => x.RomaneioNumber).HasMaxLength(40);
+        builder.Property(x => x.InspectorName).HasMaxLength(100).IsRequired();
+        builder.Property(x => x.Notes).HasMaxLength(500);
+
+        builder.HasIndex(x => x.BlockAuditId);
     }
 }
