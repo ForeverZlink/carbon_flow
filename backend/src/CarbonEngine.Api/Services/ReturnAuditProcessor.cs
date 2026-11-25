@@ -180,7 +180,10 @@ public class ReturnAuditProcessor(
                     MatchStrategy = item.MatchStrategy,
                     DiscrepancyFlags = item.DiscrepancyFlags,
                     EmbeddedFoodCo2eKg = item.EmbeddedFoodCo2eKg,
-                    DeadFreightCo2eKg = isStoreDisposalNoReturn ? 0m : item.DeadFreightCo2eKg,
+                    // No descarte em loja sem retorno físico, a volta não ocorre, mas a ida (1x) da carga perdida ocorreu (50% do ida+volta)
+                    DeadFreightCo2eKg = isStoreDisposalNoReturn
+                        ? Math.Round(item.DeadFreightCo2eKg * 0.5m, 4)
+                        : item.DeadFreightCo2eKg,
                     DisposalCo2eKg = item.DisposalCo2eKg,
                     DisposalDestination = isStoreDisposalNoReturn
                         ? DisposalDestination.StoreDisposalNoReturn
@@ -194,10 +197,12 @@ public class ReturnAuditProcessor(
             returnAudit.TotalReturnedWeightKg = analyzedItems.Sum(x => x.ReturnedWeightKg);
             returnAudit.TotalFinancialLossBrl = analyzedItems.Sum(x => x.ReturnedTotalValue);
             returnAudit.TotalEmbeddedFoodCo2eKg = analyzedItems.Sum(x => x.EmbeddedFoodCo2eKg);
-            returnAudit.TotalDeadFreightCo2eKg = isStoreDisposalNoReturn ? 0m : analyzedItems.Sum(x => x.DeadFreightCo2eKg);
+            returnAudit.TotalDeadFreightCo2eKg = isStoreDisposalNoReturn
+                ? Math.Round(analyzedItems.Sum(x => x.DeadFreightCo2eKg) * 0.5m, 4)
+                : analyzedItems.Sum(x => x.DeadFreightCo2eKg);
             returnAudit.TotalDisposalCo2eKg = analyzedItems.Sum(x => x.DisposalCo2eKg);
-            returnAudit.TotalCo2eKg = returnAudit.TotalEmbeddedFoodCo2eKg
-                                    + returnAudit.TotalDeadFreightCo2eKg
+            // GHG Protocol: TotalCo2eKg operacional soma apenas Frete + Descarte (sem dupla contagem com Cat. 1 Produção Embutida)
+            returnAudit.TotalCo2eKg = returnAudit.TotalDeadFreightCo2eKg
                                     + returnAudit.TotalDisposalCo2eKg;
         }
 
@@ -224,10 +229,11 @@ public class ReturnAuditProcessor(
             note.AccessKey,
             totalNetWeight > 0 ? totalNetWeight : null,
             note.Itens.Select(i => new FiscalItemInput(
-                i.Id, i.CProd, i.NCM, i.CEAN, i.XProd, i.UCom, i.QCom, i.VProd
+                i.Id, i.CProd, i.NCM, i.CEAN, i.XProd, i.UCom, i.QCom, i.VProd,
+                i.VDesc, i.VFrete, i.VSeg, i.VOutro, i.VIpi, i.VIcmsSt
             )).ToList(),
-            EmitCnpj: note.Emit?.CnpjCpf, // ou note.Emit?.Cnpj conforme sua entidade
-            DestCnpj: note.Dest?.CnpjCpf  // ou note.Dest?.Cnpj conforme sua entidade
+            EmitCnpj: note.Emit?.CnpjCpf,
+            DestCnpj: note.Dest?.CnpjCpf
         );
     }
     private static (RouteEndpoint Origin, RouteEndpoint Destination) ResolveEndpoints(
