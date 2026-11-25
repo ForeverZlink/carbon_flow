@@ -1,4 +1,5 @@
 ﻿using CarbonEngine.Core;
+using CarbonEngine.Core.Security;
 using CarbonEngine.Fiscal.Interfaces;
 using Microsoft.Extensions.Logging;
 using NFe.Classes;
@@ -11,6 +12,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Xml.Linq;
 
 namespace CarbonEngine.Fiscal.Engine
 {
@@ -31,9 +33,10 @@ namespace CarbonEngine.Fiscal.Engine
             }
 
             nfeProc? nfeProc;
+            string xmlString;
             try
             {
-                var xmlString = Encoding.UTF8.GetString(xmlBytes).TrimStart('\uFEFF');
+                xmlString = Encoding.UTF8.GetString(xmlBytes).TrimStart('\uFEFF');
                 nfeProc = new nfeProc().CarregarDeXmlString(xmlString);
             }
             catch (Exception ex)
@@ -78,13 +81,18 @@ namespace CarbonEngine.Fiscal.Engine
             var emit = ExtractEmit(infNFe.emit);
             var dest = ExtractDest(infNFe.dest);
             var volumes = ExtractVolumes(nfeProc!);
-            var items = ExtractProducts(nfeProc!);
+            var items = ExtractProducts(nfeProc!, xmlString);
             var referencedKeys = ExtractReferencedNfeKeys(ide.NFref);
 
             int modFrete = (int)(infNFe.transp?.modFrete ?? 0);
 
+            var dhEmi = !string.IsNullOrWhiteSpace(ide.ProxyDhEmi) &&
+                    DateTimeOffset.TryParse(ide.ProxyDhEmi, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedEmi)
+            ? parsedEmi.ToUniversalTime()
+            : (ide.dhEmi.Year > 1900 ? ide.dhEmi.ToUniversalTime() : DateTimeOffset.UtcNow);
+
             var status = FiscalParseStatus.Success;
-            string? processingMessage = "NF-e 55 processada com sucesso.";
+            string? processingMessage = "NF-e 55 validada estruturalmente (cStat 100/150).";
             string? errorMessage = null;
 
             if (cStat is not (100 or 150))
@@ -96,14 +104,29 @@ namespace CarbonEngine.Fiscal.Engine
             }
             else if (string.IsNullOrWhiteSpace(accessKey))
             {
-                processingMessage = "Processada com alerta.";
+                status = FiscalParseStatus.InvalidStructure;
+                processingMessage = "Chave de acesso ausente.";
                 errorMessage = $"Chave de acesso não encontrada no protNFe nem no atributo Id da NF-e {ide.nNF}.";
                 logger.LogWarning("{Err}", errorMessage);
             }
-            var dhEmi = !string.IsNullOrWhiteSpace(ide.ProxyDhEmi) &&
-                    DateTimeOffset.TryParse(ide.ProxyDhEmi, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedEmi)
-            ? parsedEmi.ToUniversalTime()
-            : (ide.dhEmi.Year > 1900 ? ide.dhEmi.ToUniversalTime() : DateTimeOffset.UtcNow);
+            else
+            {
+                var keyCheck = SefazAccessKeyValidator.ValidateStructuralConsistency(
+                    accessKey,
+                    emit.UF,
+                    dhEmi,
+                    emit.CnpjCpf,
+                    expectedModel: 55,
+                    nNF: ide.nNF);
+
+                if (!keyCheck.IsValid)
+                {
+                    status = FiscalParseStatus.InvalidStructure;
+                    processingMessage = "Inconsistência estrutural na chave de 44 dígitos.";
+                    errorMessage = keyCheck.ErrorMessage;
+                    logger.LogWarning("Falha de validação estrutural na NF-e {NumeroNF}: {Err}", ide.nNF, errorMessage);
+                }
+            }
 
             DateTimeOffset? dhSaiEnt = null;
             if (!string.IsNullOrWhiteSpace(ide.ProxydhSaiEnt) &&
@@ -216,7 +239,7 @@ namespace CarbonEngine.Fiscal.Engine
             return result;
         }
 
-        private List<NfeItemRaw> ExtractProducts(nfeProc nfeProc)
+        private List<NfeItemRaw> ExtractProducts(nfeProc nfeProc, string xmlString)
         {
             var detList = nfeProc.NFe?.infNFe?.det;
             if (detList is null || detList.Count == 0)
@@ -225,6 +248,7 @@ namespace CarbonEngine.Fiscal.Engine
                 return [];
             }
 
+            var taxByItem = ExtractItemTaxesFromXml(xmlString);
             var listItemRaw = new List<NfeItemRaw>(detList.Count);
 
             foreach (var item in detList)
@@ -236,6 +260,8 @@ namespace CarbonEngine.Fiscal.Engine
                     continue;
                 }
 
+                taxByItem.TryGetValue(item.nItem, out var itemTaxes);
+
                 listItemRaw.Add(new NfeItemRaw(
                     cProd: prod.cProd ?? string.Empty,
                     NCM: prod.NCM ?? string.Empty,
@@ -245,11 +271,55 @@ namespace CarbonEngine.Fiscal.Engine
                     qCom: prod.qCom,
                     vProd: prod.vProd,
                     cEAN: prod.cEAN,
-                    det: item.nItem
+                    det: item.nItem,
+                    vDesc: prod.vDesc ?? 0m,
+                    vFrete: prod.vFrete ?? 0m,
+                    vSeg: prod.vSeg ?? 0m,
+                    vOutro: prod.vOutro ?? 0m,
+                    vIpi: itemTaxes.VIpi,
+                    vIcmsSt: itemTaxes.VIcmsSt
                 ));
             }
 
             return listItemRaw;
+        }
+
+        private static Dictionary<int, (decimal VIpi, decimal VIcmsSt)> ExtractItemTaxesFromXml(string xmlString)
+        {
+            var dict = new Dictionary<int, (decimal VIpi, decimal VIcmsSt)>();
+            try
+            {
+                var doc = XDocument.Parse(xmlString);
+                foreach (var detEl in doc.Descendants().Where(e => e.Name.LocalName == "det"))
+                {
+                    var nItemAttr = detEl.Attribute("nItem")?.Value;
+                    if (!int.TryParse(nItemAttr, out var nItem))
+                        continue;
+
+                    var impostoEl = detEl.Elements().FirstOrDefault(e => e.Name.LocalName == "imposto");
+                    if (impostoEl is null)
+                        continue;
+
+                    decimal vIpi = ParseFirstElementDecimal(impostoEl, "vIPI");
+                    decimal vIcmsSt = ParseFirstElementDecimal(impostoEl, "vICMSST");
+                    dict[nItem] = (vIpi, vIcmsSt);
+                }
+            }
+            catch
+            {
+                // Ignora silenciosamente falha auxiliar de imposto mantendo 0m
+            }
+
+            return dict;
+        }
+
+        private static decimal ParseFirstElementDecimal(XElement parent, string localName)
+        {
+            var raw = parent.Descendants().FirstOrDefault(e => e.Name.LocalName == localName)?.Value;
+            return !string.IsNullOrWhiteSpace(raw) &&
+                   decimal.TryParse(raw.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var val)
+                ? val
+                : 0m;
         }
     }
 }
