@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using CarbonEngine.Api.Application.Services;
 using CarbonEngine.Api.Endpoints;
 using CarbonEngine.Api.Hubs;
@@ -15,6 +16,7 @@ using CarbonEngine.Infrastructure.Persistence;
 using CarbonEngine.Infrastructure.Repositories;
 using CarbonEngine.Intelligence.Services;
 using CarbonEngine.Queues;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 
@@ -67,6 +69,68 @@ builder.Services.AddSignalR();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
+// Rate Limiting nativo (.NET 9): política ampla para leitura + política restrita para upload/reprocessamento pesado
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/problem+json";
+
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter =
+                ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status429TooManyRequests,
+            Title = "Limite de requisições excedido (Rate Limit).",
+            Detail = "Muitas operações em sequência. Aguarde alguns segundos antes de tentar novamente."
+        };
+
+        await context.HttpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
+    };
+
+    // Limite global por IP (folgado para navegação e polling temporário: 180 req/min)
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        if (HttpMethods.IsOptions(httpContext.Request.Method))
+        {
+            return RateLimitPartition.GetNoLimiter("cors-preflight");
+        }
+
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"global:{ip}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 180,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    // Política estrita para operações pesadas de I/O e CPU (upload de .ZIP e reprocessamento histórico)
+    options.AddPolicy("HeavyOperations", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"heavy:{ip}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 6,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
+
 builder.Services.AddDbContext<CarbonDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("POSTGRES_CONNECTION"))
            .UseSnakeCaseNamingConvention());
@@ -102,7 +166,13 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors();
 
-// Endpoints existentes e novos endpoints v1 (Grupos A, B, C, D e E)
+// Validação de integridade e autenticidade HMAC-SHA256 nas rotas /api/*
+app.UseMiddleware<HmacAuthMiddleware>();
+
+// Rate Limiting global e por política ("HeavyOperations")
+app.UseRateLimiter();
+
+// Endpoints existentes e novos endpoints v1 (Grupos A, B, C, D, E e F)
 app.MapIngestionEndpoints();
 app.MapCarbonApiEndpoints();
 app.MapHub<IngestionHub>("/hubs/ingestao");
