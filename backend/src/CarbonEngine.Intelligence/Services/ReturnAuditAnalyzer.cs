@@ -52,18 +52,27 @@ public partial class ReturnAuditAnalyzer
             {
                 soldQty = matchedSaleItem.QCom;
                 soldUnit = matchedSaleItem.UCom.Trim().ToUpperInvariant();
-                soldUnitPrice = matchedSaleItem.UnitPrice;
-                soldTotalValue = matchedSaleItem.VProd;
+                soldUnitPrice = matchedSaleItem.NetUnitPrice;
+                soldTotalValue = matchedSaleItem.NetLineTotal;
                 soldWeightKg = NormalizeToKg(
                     matchedSaleItem, originalSale?.TotalNetWeightKg, saleTotalValue, factor.AverageWeightPerBoxKg);
 
                 var normalizedRetUnit = retItem.UCom.Trim().ToUpperInvariant();
 
-                // 2. Identifica inconsistências
+                // 2. Identifica inconsistências (comparando valor líquido proporcional por KG para evitar falso positivo
+                //    por rateio de vDesc, vFrete, vSeg, vOutro, vIPI, vICMSST ou conversão CX -> KG)
                 if (!string.Equals(soldUnit, normalizedRetUnit, StringComparison.OrdinalIgnoreCase))
                     flags |= AuditDiscrepancyFlags.UnitConverted;
 
-                if (Math.Abs(retItem.UnitPrice - soldUnitPrice) > 0.02m)
+                decimal soldGrossPerKg = soldWeightKg > 0m ? Math.Round(matchedSaleItem.VProd / soldWeightKg, 4) : matchedSaleItem.UnitPrice;
+                decimal soldNetPerKg = soldWeightKg > 0m ? Math.Round(matchedSaleItem.NetLineTotal / soldWeightKg, 4) : matchedSaleItem.NetUnitPrice;
+                decimal retNetPerKg = returnedWeightKg > 0m ? Math.Round(retItem.NetLineTotal / returnedWeightKg, 4) : retItem.NetUnitPrice;
+
+                soldUnitPrice = soldNetPerKg;
+                decimal minAcceptablePerKg = Math.Min(soldGrossPerKg, soldNetPerKg) - 0.03m;
+                decimal maxAcceptablePerKg = Math.Max(soldGrossPerKg, soldNetPerKg) + 0.03m;
+
+                if (retNetPerKg < minAcceptablePerKg || retNetPerKg > maxAcceptablePerKg)
                     flags |= AuditDiscrepancyFlags.PriceMismatch;
 
                 previouslyReturnedWeightsBySaleItemId.TryGetValue(matchedSaleItem.Id, out var prevWeight);
@@ -85,10 +94,14 @@ public partial class ReturnAuditAnalyzer
                 ? Math.Round((returnedWeightKg / soldWeightKg) * 100m, 2)
                 : 100m;
 
-            // 3. Calcula Escopo 3 (kg CO2e)
+            decimal effectiveReturnedUnitPrice = returnedWeightKg > 0m
+                ? Math.Round(retItem.NetLineTotal / returnedWeightKg, 4)
+                : retItem.NetUnitPrice;
+
+            // 3. Calcula emissões por parcela (kg CO2e)
             var embeddedCo2 = Math.Round(returnedWeightKg * factor.ProductionCo2ePerKg, 4);
 
-            // Frete morto: ida + volta (2x distância) da carga perdida em toneladas
+            // Frete morto base (com retorno ao CD): ida + volta (2x distância) da carga perdida em toneladas
             var truckFactor = factor.RequiresRefrigeration
                 ? config.RefrigeratedTruckFactorPerTonKm
                 : config.DryTruckFactorPerTonKm;
@@ -113,10 +126,10 @@ public partial class ReturnAuditAnalyzer
                 ReturnedWeightKg: Math.Round(returnedWeightKg, 4),
                 PhysicalLossPercent: lossPercent,
                 SoldUnitPrice: soldUnitPrice,
-                ReturnedUnitPrice: retItem.UnitPrice,
-                UnitPriceDifference: Math.Round(retItem.UnitPrice - soldUnitPrice, 4),
+                ReturnedUnitPrice: effectiveReturnedUnitPrice,
+                UnitPriceDifference: Math.Round(effectiveReturnedUnitPrice - soldUnitPrice, 4),
                 SoldTotalValue: soldTotalValue,
-                ReturnedTotalValue: retItem.VProd,
+                ReturnedTotalValue: retItem.NetLineTotal,
                 MatchStrategy: strategy,
                 DiscrepancyFlags: flags,
                 EmbeddedFoodCo2eKg: embeddedCo2,
