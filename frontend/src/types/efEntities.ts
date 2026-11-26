@@ -22,6 +22,7 @@ export type TypeDocumentBR = 'NFe55' | 'CTe57';
 export type FiscalParseStatus = 'Parsed' | 'InvalidXml' | 'Deactivated';
 
 export type ItemMatchStrategy =
+  | 'DfeReferenciado'
   | 'ExactCodeAndEan'
   | 'NcmAndSemanticStopWords'
   | 'InfCplAiBoxWeightNormalization'
@@ -96,6 +97,8 @@ export interface NfeItemEntityDto {
   qCom: number; // numeric(15,4)
   vProd: number; // numeric(15,2)
   cEAN: string;
+  refNfeKey?: string;
+  refNfeItem?: number;
 }
 
 export interface Nfe55EntityDto extends FiscalDocumentEntityDto {
@@ -171,6 +174,9 @@ export interface AuditItemEntityDto {
   soldWeightKg: number;
   returnedWeightKg: number;
   physicalLossPercent: number;
+  cumulativeReturnedQuantity?: number;
+  cumulativeReturnedWeightKg?: number;
+  siblingReturnNfeNumbers?: number[];
 
   // Comparativo Financeiro (VProd / QCom)
   soldUnitPrice: number;
@@ -229,7 +235,39 @@ export interface AuditEntityDto {
   integrityScore: number;
   unbackedReturnValueBrl: number; // Valor devolvido com divergência de preço ou excesso de quantidade
 
+  // Rótulos GHG Protocol e Check-in Físico de Doca
+  transportScopeLabel?: string;
+  disposalScopeLabel?: string;
+  latestDockCheckin?: DockCheckinDto | null;
+
   items: AuditItemEntityDto[];
+}
+
+export type DockPhysicalStatus =
+  | 'ARRIVED_AT_DOCK'
+  | 'RETAINED_AT_CLIENT'
+  | 'NO_PHYSICAL_ENTRY'
+  | 'DISPOSED_AT_STORE';
+
+export type DockSanitaryCondition =
+  | 'HUMAN_CONSUMPTION'
+  | 'INDUSTRIAL_PROCESSING'
+  | 'CONDEMNED';
+
+export interface DockCheckinDto {
+  id: string;
+  auditId: string;
+  blockAuditId: string;
+  returnNfeAccessKey?: string;
+  physicalStatus: DockPhysicalStatus;
+  scaleWeightKg: number;
+  measuredTempC: number;
+  sanitaryCondition: DockSanitaryCondition;
+  vehiclePlate?: string;
+  romaneioNumber?: string;
+  inspectorName: string;
+  notes?: string;
+  checkedInAtUtc: string;
 }
 
 export interface EmissionFactorEntityDto {

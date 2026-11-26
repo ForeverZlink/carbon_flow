@@ -198,7 +198,7 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
         </div>
 
         <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
-          Viagem de retorno + descarte em aterro
+          Hotspot operacional (Escopo 1 / Cat. 4, 5 e 12)
         </div>
       </Card>
 
@@ -208,9 +208,9 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
           <div className="flex items-center justify-between text-emerald-900 dark:text-emerald-200 mb-3">
             <span
               className="text-xs font-medium inline-flex items-center gap-1"
-              title="Contrafactual: A emissão agrícola já ocorreu na fazenda; redirecionar ou doar o alimento preserva sua função nutricional e evita produção redundante."
+              title="Indicador informativo FLW Standard (Cat. 1): não somado ao carbono operacional para evitar dupla contagem no GHG Protocol."
             >
-              Emissão Embutida (Produção)
+              Pegada Agrícola (Cat. 1 Info)
               <Info className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
             </span>
             <Sprout className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />

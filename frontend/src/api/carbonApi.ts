@@ -18,6 +18,9 @@ import {
   AuditStopWordEntityDto,
   Cte57EntityDto,
   DisposalDestination,
+  DockCheckinDto,
+  DockPhysicalStatus,
+  DockSanitaryCondition,
   EmissionFactorEntityDto,
   FiscalLineageBlock,
   ItemMatchStrategy,
@@ -515,8 +518,16 @@ function synthesizeXmlPreviewFromNfe(nfe: {
     .join('\n');
 
   const detBlocks = nfe.itens
-    .map(
-      (item, idx) => `      <det nItem="${item.nItem || idx + 1}">
+    .map((item, idx) => {
+      const dfeRefBlock =
+        item.refNfeKey || item.refNfeItem
+          ? `\n        <DFeReferenciado>\n          <chaveAcesso>${
+              item.refNfeKey || nfe.chavesNFeReferenciadas[0] || ''
+            }</chaveAcesso>${
+              item.refNfeItem ? `\n          <nItem>${item.refNfeItem}</nItem>` : ''
+            }\n        </DFeReferenciado>`
+          : '';
+      return `      <det nItem="${item.nItem || idx + 1}">
         <prod>
           <cProd>${item.cProd}</cProd>
           <xProd>${item.xProd}</xProd>
@@ -525,9 +536,9 @@ function synthesizeXmlPreviewFromNfe(nfe: {
           <uCom>${item.uCom}</uCom>
           <qCom>${item.qCom}</qCom>
           <vProd>${item.vProd.toFixed(2)}</vProd>
-        </prod>
-      </det>`
-    )
+        </prod>${dfeRefBlock}
+      </det>`;
+    })
     .join('\n');
 
   const totalVProd = nfe.itens.reduce((acc, it) => acc + it.vProd, 0);
@@ -566,6 +577,12 @@ function normalizeNfeItemStrict(raw: unknown, nfe55Id: string, idx: number): Nfe
     qCom: Number(pick(io, 'qCom', 'QCom', 'qcom') ?? 0),
     vProd: Number(pick(io, 'vProd', 'VProd', 'vprod') ?? 0),
     cEAN: String(pick(io, 'cean', 'cEAN', 'CEAN') ?? ''),
+    refNfeKey: pick<string>(io, 'refNfeKey', 'RefNfeKey') ?? undefined,
+    refNfeItem:
+      pick(io, 'refNfeItem', 'RefNfeItem') !== undefined &&
+      pick(io, 'refNfeItem', 'RefNfeItem') !== null
+        ? Number(pick(io, 'refNfeItem', 'RefNfeItem'))
+        : undefined,
   };
 }
 
@@ -623,7 +640,7 @@ function normalizeNfe55Strict(raw: unknown, fallbackFinNFe: 1 | 4): Nfe55EntityD
     dhEmi,
     emit,
     dest,
-    modFrete: 0,
+    modFrete: Number(pick(obj, 'modFrete', 'ModFrete') ?? 0),
     finNFe,
     infCpl,
     infAdFisco: '',
@@ -720,7 +737,13 @@ function normalizeAuditItemStrict(
 
   const rawStrategy = String(pick(obj, 'matchStrategy', 'MatchStrategy') ?? 'Unmatched');
   const matchStrategy: ItemMatchStrategy = (
-    ['ExactCodeAndEan', 'NcmAndSemanticStopWords', 'InfCplAiBoxWeightNormalization', 'Unmatched'].includes(rawStrategy)
+    [
+      'DfeReferenciado',
+      'ExactCodeAndEan',
+      'NcmAndSemanticStopWords',
+      'InfCplAiBoxWeightNormalization',
+      'Unmatched',
+    ].includes(rawStrategy)
       ? rawStrategy
       : 'Unmatched'
   ) as ItemMatchStrategy;
@@ -738,6 +761,25 @@ function normalizeAuditItemStrict(
     vProd: Number(pick(obj, 'returnedTotalValue', 'ReturnedTotalValue') ?? 0),
     cEAN: '',
   };
+
+  const rawSiblingNfes = pick<unknown[]>(
+    obj,
+    'siblingReturnNfeNumbers',
+    'SiblingReturnNfeNumbers'
+  );
+  const siblingReturnNfeNumbers = Array.isArray(rawSiblingNfes)
+    ? rawSiblingNfes.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
+    : undefined;
+  const rawCumQty = pick<number>(
+    obj,
+    'cumulativeReturnedQuantity',
+    'CumulativeReturnedQuantity'
+  );
+  const rawCumKg = pick<number>(
+    obj,
+    'cumulativeReturnedWeightKg',
+    'CumulativeReturnedWeightKg'
+  );
 
   return {
     id: String(pick(obj, 'id', 'Id') ?? `audit-item-${idx}`),
@@ -763,6 +805,9 @@ function normalizeAuditItemStrict(
     soldWeightKg: Number(pick(obj, 'soldWeightKg', 'SoldWeightKg') ?? 0),
     returnedWeightKg: Number(pick(obj, 'returnedWeightKg', 'ReturnedWeightKg') ?? 0),
     physicalLossPercent: Number(pick(obj, 'physicalLossPercent', 'PhysicalLossPercent') ?? 0),
+    cumulativeReturnedQuantity: rawCumQty != null ? Number(rawCumQty) : undefined,
+    cumulativeReturnedWeightKg: rawCumKg != null ? Number(rawCumKg) : undefined,
+    siblingReturnNfeNumbers,
     soldUnitPrice: Number(pick(obj, 'soldUnitPrice', 'SoldUnitPrice') ?? 0),
     returnedUnitPrice: Number(pick(obj, 'returnedUnitPrice', 'ReturnedUnitPrice') ?? 0),
     unitPriceDifference: Number(pick(obj, 'unitPriceDifference', 'UnitPriceDifference') ?? 0),
@@ -774,7 +819,7 @@ function normalizeAuditItemStrict(
     deadFreightCo2eKg: deadFreight,
     disposalCo2eKg: disposal,
     totalCo2eKg: Number(
-      pick(obj, 'totalCo2eKg', 'TotalCo2eKg') ?? Number((embedded + deadFreight + disposal).toFixed(2))
+      pick(obj, 'totalCo2eKg', 'TotalCo2eKg') ?? Number((deadFreight + disposal).toFixed(2))
     ),
     disposalDestination,
     createdAtUtc: String(pick(obj, 'createdAtUtc', 'CreatedAtUtc') ?? new Date().toISOString()),
@@ -875,8 +920,57 @@ function normalizeLineageBlockStrict(raw: unknown, idx: number): FiscalLineageBl
       lossReasonSummary: String(pick(rawAudit, 'lossReasonSummary', 'LossReasonSummary') ?? ''),
       integrityScore: Number(pick(rawAudit, 'integrityScore', 'IntegrityScore') ?? 100),
       unbackedReturnValueBrl: Number(pick(rawAudit, 'unbackedReturnValueBrl', 'UnbackedReturnValueBrl') ?? 0),
+      transportScopeLabel: String(
+        pick(rawAudit, 'transportScopeLabel', 'TransportScopeLabel') ??
+          (freightCtes.length > 0
+            ? 'Escopo 3 • Cat. 4 (Frete Contratado c/ CT-e)'
+            : (returnNfes[0]?.modFrete ?? parentSaleNfe.modFrete) === 3
+            ? 'Escopo 1 (Frota Própria)'
+            : 'Escopo 3 • Cat. 4 (Transporte)')
+      ),
+      disposalScopeLabel: String(
+        pick(rawAudit, 'disposalScopeLabel', 'DisposalScopeLabel') ??
+          'Escopo 3 • Cat. 5 (Resíduos no CD)'
+      ),
+      latestDockCheckin: normalizeDockCheckinOptional(
+        pick(rawAudit, 'latestDockCheckin', 'LatestDockCheckin')
+      ),
       items: auditItems,
     },
+  };
+}
+
+function normalizeDockCheckinOptional(raw: unknown): DockCheckinDto | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const statusRaw = String(pick(o, 'physicalStatus', 'PhysicalStatus') ?? 'ARRIVED_AT_DOCK').toUpperCase();
+  const physicalStatus: DockPhysicalStatus = (
+    ['ARRIVED_AT_DOCK', 'RETAINED_AT_CLIENT', 'NO_PHYSICAL_ENTRY', 'DISPOSED_AT_STORE'].includes(statusRaw)
+      ? statusRaw
+      : 'ARRIVED_AT_DOCK'
+  ) as DockPhysicalStatus;
+
+  const sanRaw = String(pick(o, 'sanitaryCondition', 'SanitaryCondition') ?? 'HUMAN_CONSUMPTION').toUpperCase();
+  const sanitaryCondition: DockSanitaryCondition = (
+    ['HUMAN_CONSUMPTION', 'INDUSTRIAL_PROCESSING', 'CONDEMNED'].includes(sanRaw)
+      ? sanRaw
+      : 'HUMAN_CONSUMPTION'
+  ) as DockSanitaryCondition;
+
+  return {
+    id: String(pick(o, 'id', 'Id') ?? `chk-${Date.now()}`),
+    auditId: String(pick(o, 'auditId', 'AuditId') ?? ''),
+    blockAuditId: String(pick(o, 'blockAuditId', 'BlockAuditId') ?? ''),
+    returnNfeAccessKey: pick<string>(o, 'returnNfeAccessKey', 'ReturnNfeAccessKey') ?? undefined,
+    physicalStatus,
+    scaleWeightKg: Number(pick(o, 'scaleWeightKg', 'ScaleWeightKg') ?? 0),
+    measuredTempC: Number(pick(o, 'measuredTempC', 'MeasuredTempC') ?? 8),
+    sanitaryCondition,
+    vehiclePlate: pick<string>(o, 'vehiclePlate', 'VehiclePlate') ?? undefined,
+    romaneioNumber: pick<string>(o, 'romaneioNumber', 'RomaneioNumber') ?? undefined,
+    inspectorName: String(pick(o, 'inspectorName', 'InspectorName') ?? 'Conferência Portaria/Doca'),
+    notes: pick<string>(o, 'notes', 'Notes') ?? undefined,
+    checkedInAtUtc: String(pick(o, 'checkedInAtUtc', 'CheckedInAtUtc') ?? new Date().toISOString()),
   };
 }
 
@@ -1290,18 +1384,27 @@ export async function atualizarDestinoAuditItem(
         newDisposal = 0;
       }
       const rounded = Number(newDisposal.toFixed(1));
-      const newDeadFreight =
-        disposalDestination === 'StoreDisposalNoReturn'
-          ? 0
-          : item.deadFreightCo2eKg;
+      const perTonKm = item.requiresRefrigeration ? 0.21 : 0.13;
+      const routeKm = blk.auditDocument.routeDistanceKm > 0 ? blk.auditDocument.routeDistanceKm : 98.4;
+      const oneWayCo2 = (item.returnedWeightKg / 1000) * routeKm * perTonKm;
+      let newDeadFreight = Number((oneWayCo2 * 2).toFixed(1));
+      if (disposalDestination === 'StoreDisposalNoReturn') {
+        // Descarte em loja sem retorno: mantém 1x a ida da carga perdida (50% do ida+volta)
+        newDeadFreight = Number(oneWayCo2.toFixed(1));
+      } else if (
+        disposalDestination === 'FoodBankDonation' ||
+        disposalDestination === 'DiscountRedirection'
+      ) {
+        // Contrafactual: ida (1x) + frete curto de redistribuição até o receptor (~12 km)
+        const diversionHopCo2 = (item.returnedWeightKg / 1000) * 12 * perTonKm;
+        newDeadFreight = Number((oneWayCo2 + diversionHopCo2).toFixed(1));
+      }
       return {
         ...item,
         disposalDestination,
         deadFreightCo2eKg: newDeadFreight,
         disposalCo2eKg: rounded,
-        totalCo2eKg: Number(
-          (item.embeddedFoodCo2eKg + newDeadFreight + rounded).toFixed(1)
-        ),
+        totalCo2eKg: Number((newDeadFreight + rounded).toFixed(1)),
       };
     });
     const totalDeadFreightCo2eKg = Number(
@@ -1310,6 +1413,16 @@ export async function atualizarDestinoAuditItem(
     const totalDisposalCo2eKg = Number(
       updatedItems.reduce((acc, i) => acc + i.disposalCo2eKg, 0).toFixed(1)
     );
+    const anyStoreDisposal = updatedItems.some(
+      (i) => i.disposalDestination === 'StoreDisposalNoReturn'
+    );
+    const allRescued =
+      updatedItems.length > 0 &&
+      updatedItems.every(
+        (i) =>
+          i.disposalDestination === 'FoodBankDonation' ||
+          i.disposalDestination === 'DiscountRedirection'
+      );
     updatedBlock = {
       ...blk,
       auditDocument: {
@@ -1317,18 +1430,203 @@ export async function atualizarDestinoAuditItem(
         totalDeadFreightCo2eKg,
         totalDisposalCo2eKg,
         totalCo2eKg: Number(
-          (
-            blk.auditDocument.totalEmbeddedFoodCo2eKg +
-            totalDeadFreightCo2eKg +
-            totalDisposalCo2eKg
-          ).toFixed(1)
+          (totalDeadFreightCo2eKg + totalDisposalCo2eKg).toFixed(1)
         ),
+        disposalScopeLabel: allRescued
+          ? 'Aterro Evitado (Lei 14.016 / Escoamento)'
+          : anyStoreDisposal
+          ? 'Escopo 3 • Cat. 12 (Descarte Fim de Vida em Loja)'
+          : 'Escopo 3 • Cat. 5 (Resíduos da Operação no CD)',
         items: updatedItems,
       },
     };
     return updatedBlock;
   });
   return updatedBlock;
+}
+
+export interface RegistrarCheckinDocaPayload {
+  physicalStatus: DockPhysicalStatus;
+  scaleWeightKg: number;
+  measuredTempC: number;
+  sanitaryCondition: DockSanitaryCondition;
+  returnNfeAccessKey?: string;
+  vehiclePlate?: string;
+  romaneioNumber?: string;
+  inspectorName?: string;
+  notes?: string;
+}
+
+export interface RegistrarCheckinDocaResult {
+  checkin: DockCheckinDto;
+  updatedBlock: FiscalLineageBlock;
+  vidaUtil: CalculoVidaUtilOutput;
+}
+
+export async function registrarCheckinDoca(
+  auditIdOrBlockId: string,
+  payload: RegistrarCheckinDocaPayload
+): Promise<RegistrarCheckinDocaResult> {
+  if (apiSourceMode === 'API') {
+    const raw = await fetchApiJson<Record<string, unknown>>(
+      `/audits/${encodeURIComponent(auditIdOrBlockId)}/dock-checkin`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+    const checkin =
+      normalizeDockCheckinOptional(pick(raw, 'checkin', 'Checkin')) ?? {
+        id: `chk-${Date.now()}`,
+        auditId: auditIdOrBlockId,
+        blockAuditId: auditIdOrBlockId,
+        physicalStatus: payload.physicalStatus,
+        scaleWeightKg: payload.scaleWeightKg,
+        measuredTempC: payload.measuredTempC,
+        sanitaryCondition: payload.sanitaryCondition,
+        inspectorName: payload.inspectorName || 'Conferência Portaria/Doca',
+        checkedInAtUtc: new Date().toISOString(),
+      };
+    const updatedBlock = normalizeLineageBlockStrict(
+      pick(raw, 'updatedBlock', 'UpdatedBlock') ?? {},
+      0
+    );
+    const ncmRef = updatedBlock.auditDocument.items[0]?.ncm ?? '08101000';
+    const fator =
+      parametrosState.fatoresNcm.find((f) =>
+        ncmRef.startsWith(f.ncm.replace(/\D/g, '').slice(0, 4))
+      ) ?? parametrosState.fatoresNcm[0];
+    const vidaUtil = calcularVidaUtilRestante({
+      vidaUtilBaseHoras: fator.vidaUtilBaseHoras,
+      tempReferenciaC: fator.tempReferenciaC,
+      tempAtualC: payload.measuredTempC,
+      horasDecorridas: 2.5,
+    });
+    carbonEventBus.emit('DATA_MUTATED', {
+      source: 'DOCK_CHECKIN',
+      auditId: auditIdOrBlockId,
+    });
+    return { checkin, updatedBlock, vidaUtil };
+  }
+
+  await simulateNetworkDelay(140);
+  let targetBlock =
+    lineageBlocksState.find(
+      (b) =>
+        b.auditDocument.id === auditIdOrBlockId ||
+        b.idGuidBlockAudit === auditIdOrBlockId
+    ) ?? lineageBlocksState[0];
+
+  const checkin: DockCheckinDto = {
+    id: `chk-mock-${Date.now()}`,
+    auditId: targetBlock.auditDocument.id,
+    blockAuditId: targetBlock.idGuidBlockAudit,
+    returnNfeAccessKey:
+      payload.returnNfeAccessKey ?? targetBlock.returnNfes[0]?.accessKey,
+    physicalStatus: payload.physicalStatus,
+    scaleWeightKg: payload.scaleWeightKg,
+    measuredTempC: payload.measuredTempC,
+    sanitaryCondition: payload.sanitaryCondition,
+    vehiclePlate: payload.vehiclePlate?.trim().toUpperCase() || undefined,
+    romaneioNumber: payload.romaneioNumber?.trim() || undefined,
+    inspectorName: payload.inspectorName?.trim() || 'Conferência Portaria/Doca',
+    notes: payload.notes?.trim() || undefined,
+    checkedInAtUtc: new Date().toISOString(),
+  };
+
+  lineageBlocksState = lineageBlocksState.map((blk) => {
+    if (blk.idGuidBlockAudit !== targetBlock.idGuidBlockAudit) return blk;
+
+    const routeKm = blk.auditDocument.routeDistanceKm > 0 ? blk.auditDocument.routeDistanceKm : 98.4;
+    const updatedItems = blk.auditDocument.items.map((it) => {
+      const perTonKm = it.requiresRefrigeration ? 0.21 : 0.13;
+      const oneWayCo2 = Number(
+        ((it.returnedWeightKg / 1000) * routeKm * perTonKm).toFixed(1)
+      );
+      if (payload.physicalStatus === 'NO_PHYSICAL_ENTRY') {
+        return {
+          ...it,
+          deadFreightCo2eKg: 0,
+          disposalCo2eKg: 0,
+          totalCo2eKg: 0,
+        };
+      }
+      if (payload.physicalStatus === 'DISPOSED_AT_STORE') {
+        return {
+          ...it,
+          disposalDestination: 'StoreDisposalNoReturn' as DisposalDestination,
+          deadFreightCo2eKg: oneWayCo2,
+          totalCo2eKg: Number((oneWayCo2 + it.disposalCo2eKg).toFixed(1)),
+        };
+      }
+      return it;
+    });
+
+    const totalDead = Number(
+      updatedItems.reduce((s, i) => s + i.deadFreightCo2eKg, 0).toFixed(1)
+    );
+    const totalDisp = Number(
+      updatedItems.reduce((s, i) => s + i.disposalCo2eKg, 0).toFixed(1)
+    );
+    const totalItemsLoss = updatedItems.reduce(
+      (s, i) => s + i.returnedTotalValue,
+      0
+    );
+
+    const nextBlock: FiscalLineageBlock = {
+      ...blk,
+      auditDocument: {
+        ...blk.auditDocument,
+        totalDeadFreightCo2eKg: totalDead,
+        totalDisposalCo2eKg: totalDisp,
+        totalCo2eKg: Number((totalDead + totalDisp).toFixed(1)),
+        integrityScore:
+          payload.physicalStatus === 'NO_PHYSICAL_ENTRY'
+            ? Math.min(blk.auditDocument.integrityScore, 35)
+            : blk.auditDocument.integrityScore,
+        unbackedReturnValueBrl:
+          payload.physicalStatus === 'NO_PHYSICAL_ENTRY'
+            ? totalItemsLoss
+            : blk.auditDocument.unbackedReturnValueBrl,
+        transportScopeLabel:
+          payload.physicalStatus === 'NO_PHYSICAL_ENTRY'
+            ? 'Sem Transporte Real (Apenas NF-e)'
+            : payload.physicalStatus === 'DISPOSED_AT_STORE'
+            ? 'Escopo 3 • Cat. 4 (Apenas Ida — Sem Retorno)'
+            : blk.auditDocument.transportScopeLabel,
+        disposalScopeLabel:
+          payload.physicalStatus === 'NO_PHYSICAL_ENTRY'
+            ? 'Sem Descarte Físico (Contestação)'
+            : payload.physicalStatus === 'DISPOSED_AT_STORE'
+            ? 'Escopo 3 • Cat. 12 (Descarte Fim de Vida em Loja)'
+            : blk.auditDocument.disposalScopeLabel,
+        lossReasonSummary: `Check-in Doca (${payload.physicalStatus}) • ${payload.measuredTempC}°C • ${payload.scaleWeightKg} kg • ${checkin.inspectorName}`,
+        latestDockCheckin: checkin,
+        items: updatedItems,
+      },
+    };
+    targetBlock = nextBlock;
+    return nextBlock;
+  });
+
+  const ncmRef = targetBlock.auditDocument.items[0]?.ncm ?? '08101000';
+  const fator =
+    parametrosState.fatoresNcm.find((f) =>
+      ncmRef.startsWith(f.ncm.replace(/\D/g, '').slice(0, 4))
+    ) ?? parametrosState.fatoresNcm[0];
+  const vidaUtil = calcularVidaUtilRestante({
+    vidaUtilBaseHoras: fator.vidaUtilBaseHoras,
+    tempReferenciaC: fator.tempReferenciaC,
+    tempAtualC: payload.measuredTempC,
+    horasDecorridas: 2.5,
+  });
+
+  carbonEventBus.emit('DATA_MUTATED', {
+    source: 'DOCK_CHECKIN_MOCK',
+    auditId: targetBlock.auditDocument.id,
+  });
+
+  return { checkin, updatedBlock: targetBlock, vidaUtil };
 }
 
 // ============================================================================

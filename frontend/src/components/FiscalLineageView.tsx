@@ -23,8 +23,8 @@ import {
   ChevronRight,
   RefreshCw,
   Loader2,
+  ClipboardCheck,
 } from 'lucide-react';
-import jsPDF from 'jspdf';
 import {
   Badge,
   Button,
@@ -33,6 +33,13 @@ import {
   DialogContent,
   StatePanel,
 } from '@/components/ui/primitives';
+import {
+  DockCheckinModal,
+} from '@/components/DockCheckinModal';
+import {
+  LegalActionModal,
+  LegalActionPayload,
+} from '@/components/LegalActionModal';
 import {
   NoteAutocomplete,
   AutocompleteOption,
@@ -131,6 +138,7 @@ function getRectBorderPoint(
 export interface FiscalLineageViewProps {
   supplierFilterId?: string | null;
   onClearSupplierFilter?: () => void;
+  onOpenRescueMapForBlock?: (block: FiscalLineageBlock, tempC: number) => void;
 }
 
 const SUPPLIER_ID_TO_CLIENT_COD: Record<string, string> = {
@@ -143,6 +151,7 @@ const SUPPLIER_ID_TO_CLIENT_COD: Record<string, string> = {
 export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
   supplierFilterId,
   onClearSupplierFilter,
+  onOpenRescueMapForBlock,
 }) => {
   const [subView, setSubView] = useState<'LINEAGE_GRAPH' | 'TABLE_60'>(
     'LINEAGE_GRAPH'
@@ -195,10 +204,10 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [reloadNonce, setReloadNonce] = useState(0);
 
-  // Modal de Notificação de Contestação
-  const [contestacaoOpen, setContestacaoOpen] = useState(false);
-  const [contestacaoTexto, setContestacaoTexto] = useState('');
-  const [contestacaoTitulo, setContestacaoTitulo] = useState('');
+  // Modal de Ação Jurídica/Comercial 1-Clique e Modal de Check-in Físico de Doca
+  const [legalActionPayload, setLegalActionPayload] =
+    useState<LegalActionPayload | null>(null);
+  const [dockCheckinOpen, setDockCheckinOpen] = useState(false);
 
   const activeBlock = useMemo(
     () =>
@@ -508,31 +517,90 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
   };
 
   const abrirModalContestacaoBloco = (blk: FiscalLineageBlock) => {
-    const itensComDivergencia = blk.auditDocument.items.filter((i) =>
-      i.discrepancyFlags.some((f) => f !== 'None')
-    );
-    setContestacaoTitulo(
-      `Notificação de Contestação Fiscal — NF-e Saída Nº ${blk.parentSaleNfe.nNF}`
-    );
-    setContestacaoTexto(
-      `NOTIFICAÇÃO TÉCNICA DE DIVERGÊNCIA EM NF-E DE DEVOLUÇÃO (finNFe = 4)\n` +
-        `Emitente Destinatário (Distribuidor): ${blk.parentSaleNfe.emit.xNome} (CNPJ ${blk.parentSaleNfe.emit.cnpjCpf})\n` +
-        `Cliente Emitente da Devolução: ${blk.parentSaleNfe.dest.xNome} (CNPJ ${blk.parentSaleNfe.dest.cnpjCpf})\n` +
-        `NF-e de Saída Original (FinNFe=1): Nº ${blk.parentSaleNfe.nNF} | Chave: ${blk.parentSaleNfe.accessKey}\n\n` +
-        `1. SÍNTESE DAS SUSPEITAS DE IRREGULARIDADE / DIVERGÊNCIAS APURADAS:\n` +
-        `Foram identificados ${itensComDivergencia.length} item(ns) com divergência, totalizando ${formatCurrency(blk.auditDocument.unbackedReturnValueBrl)} sem lastro:\n\n` +
-        itensComDivergencia
-          .map(
-            (it, idx) =>
-              `   ${idx + 1}) NF-e Devolução Nº ${it.returnNfeNumber} (Chave ${it.returnNfeAccessKey})\n` +
-              `      • Produto: ${it.productDescription} (NCM ${it.ncm} | CFOP ${it.cfop})\n` +
-              `      • Físico: Vendido ${it.soldQuantity} ${it.soldUnit} (${it.soldWeightKg} kg) × Devolvido ${it.returnedQuantity} ${it.returnedUnit} (${it.returnedWeightKg} kg)\n` +
-              `      • Preço Unitário: Venda ${formatCurrency(it.soldUnitPrice)} × Devolução ${formatCurrency(it.returnedUnitPrice)}`
-          )
-          .join('\n\n') +
-        `\n\nNota Cautelar: Algumas divergências podem ser prática comercial prevista em contrato.`
-    );
-    setContestacaoOpen(true);
+    const checkin = blk.auditDocument.latestDockCheckin;
+    const isNoEntry = checkin?.physicalStatus === 'NO_PHYSICAL_ENTRY';
+    const itensComDivergencia = isNoEntry
+      ? blk.auditDocument.items
+      : blk.auditDocument.items.filter(
+          (i) =>
+            i.discrepancyFlags.some((f) => f !== 'None') ||
+            i.unitPriceDifference > 0.01
+        );
+
+    const cumulativeBySaleItem = new Map<string, number>();
+    for (const it of blk.auditDocument.items) {
+      if (it.originalSaleItemId) {
+        cumulativeBySaleItem.set(
+          it.originalSaleItemId,
+          (cumulativeBySaleItem.get(it.originalSaleItemId) ?? 0) +
+            it.returnedWeightKg
+        );
+      }
+    }
+
+    const glosaBrl =
+      blk.auditDocument.unbackedReturnValueBrl > 0
+        ? blk.auditDocument.unbackedReturnValueBrl
+        : blk.auditDocument.totalFinancialLossBrl;
+
+    const body =
+      `NOTIFICAÇÃO FORMAL DE GLOSA / CONTESTAÇÃO COMERCIAL (finNFe = 4)\n` +
+      `====================================================================\n` +
+      `Fornecedor / CD: ${blk.parentSaleNfe.emit.xNome} (CNPJ ${blk.parentSaleNfe.emit.cnpjCpf})\n` +
+      `Rede Varejista Emitente: ${blk.parentSaleNfe.dest.xNome} (CNPJ ${blk.parentSaleNfe.dest.cnpjCpf})\n` +
+      `NF-e de Venda Original (finNFe=1): Nº ${blk.parentSaleNfe.nNF} | Chave: ${blk.parentSaleNfe.accessKey}\n` +
+      `Validação Estrutural e Protocolar: cStat = 100 | Cruzamento UF/AAMM/CNPJ/nNF verificado.\n\n` +
+      (checkin
+        ? `LAUDO FÍSICO DE PORTARIA / DOCA:\n` +
+          `   • Status constatado: ${checkin.physicalStatus} (${checkin.inspectorName})\n` +
+          `   • Pesagem de balança: ${checkin.scaleWeightKg} kg | Temperatura aferida: ${checkin.measuredTempC}°C\n\n`
+        : '') +
+      `1. MEMÓRIA DE CÁLCULO DA GLOSA COMERCIAL (${formatCurrency(glosaBrl)}):\n` +
+      itensComDivergencia
+        .map((it, idx) => {
+          const localCumKg = it.originalSaleItemId
+            ? cumulativeBySaleItem.get(it.originalSaleItemId) ??
+              it.returnedWeightKg
+            : it.returnedWeightKg;
+          const cumKg = Math.max(
+            localCumKg,
+            it.cumulativeReturnedWeightKg ?? 0
+          );
+          const cumPct =
+            it.soldWeightKg > 0
+              ? ((cumKg / it.soldWeightKg) * 100).toFixed(1)
+              : '100.0';
+          const sibsText =
+            (it.siblingReturnNfeNumbers?.length ?? 0) > 1
+              ? ` (NFs: ${it.siblingReturnNfeNumbers!.map((n) => `#${n}`).join(', ')})`
+              : '';
+          return (
+            `   ${idx + 1}) NF-e Devolução Nº ${it.returnNfeNumber} (Chave ${it.returnNfeAccessKey})\n` +
+            `      • Produto: ${it.productDescription} (NCM ${it.ncm} | CFOP ${it.cfop})\n` +
+            `      • Físico: Vendido ${it.soldQuantity} ${it.soldUnit} (${it.soldWeightKg} kg) | Nesta NF: ${it.returnedQuantity} ${it.returnedUnit} (${it.returnedWeightKg} kg) | Acumulado: ${cumKg} kg (${cumPct}%)${sibsText}\n` +
+            `      • Preço Unitário Líquido: Venda ${formatCurrency(it.soldUnitPrice)}/${it.soldUnit === it.returnedUnit ? it.returnedUnit : 'KG'} × Devolução ${formatCurrency(it.returnedUnitPrice)}/${it.soldUnit === it.returnedUnit ? it.returnedUnit : 'KG'}`
+          );
+        })
+        .join('\n\n') +
+      `\n\n2. SOLICITAÇÃO COMERCIAL:\n` +
+      `   Solicitamos carta de correção / estorno financeiro ou abatimento de ${formatCurrency(glosaBrl)} nos títulos vincendos, preservando o relacionamento comercial e o acordo vigente.`;
+
+    setLegalActionPayload({
+      kind: 'CONTESTACAO',
+      title: `Minuta de Glosa Comercial — NF Saída Nº ${blk.parentSaleNfe.nNF}`,
+      subtitle:
+        'Gerada com cruzamento cumulativo de itens (R04), valor unitário líquido pós-desconto (R06) e check-in físico de doca (R12).',
+      badgeText: isNoEntry
+        ? 'Glosa por Falta de Entrada Física (R12)'
+        : 'Contestação Fiscal & Comercial',
+      financialHighlightLabel: 'Valor Contestável / Glosa',
+      financialHighlightValue: formatCurrency(glosaBrl),
+      climateHighlightLabel: 'Escopo Operacional Auditado',
+      climateHighlightValue: `${formatNumber(blk.auditDocument.totalCo2eKg, 1)} kg CO2e`,
+      documentBody: body,
+      whatsappMessage: `Olá, equipe Fiscal/Comercial (${blk.parentSaleNfe.dest.xNome})! Identificamos divergência técnica na devolução vinculada à *NF de Venda Nº ${blk.parentSaleNfe.nNF}*, gerando glosa apurada de *${formatCurrency(glosaBrl)}* (${isNoEntry ? 'ausência de entrada física registrada na portaria' : 'excesso cumulativo / divergência sobre o preço líquido faturado'}). Segue memória de cálculo para conciliação.`,
+      fileNamePrefix: `Minuta_Glosa_NF_${blk.parentSaleNfe.nNF}`,
+    });
   };
 
   const abrirModalContestacaoDevolucao = (
@@ -541,56 +609,40 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
   ) => {
     const chaveDev = inspection?.chaveDevolucaoCompleta || dev.chaveDevolucao;
     const refKey = inspection?.refNFeCompleta || dev.refNFe;
-    setContestacaoTitulo(
-      `Notificação de Contestação — NF-e Devolução Nº ${dev.numeroNfe}`
-    );
-    setContestacaoTexto(
-      `NOTIFICAÇÃO DE CONTESTAÇÃO DE DEVOLUÇÃO FISCAL (finNFe = 4)\n` +
-        `NF-e Contestada: Nº ${dev.numeroNfe} | Chave: ${chaveDev}\n` +
-        `Chave Referenciada (<refNFe>): ${refKey}\n` +
-        `Cliente Emitente: ${dev.clienteNome} (${dev.clienteCod} • CNPJ ${dev.clienteCnpj})\n` +
-        `Valor da Nota: ${formatCurrency(dev.valor)} | Score de Integridade: ${dev.score}/100\n\n` +
-        `EVIDÊNCIAS TÉCNICAS E XPATH:\n` +
-        dev.falhas
-          .map(
-            (f, i) =>
-              `${i + 1}. [${f.severidade}] ${f.regra}\n` +
-              `   • Descrição: ${f.descricao}\n` +
-              `   • XPath XML: ${f.xpath}\n` +
-              `   • Encontrado: ${f.encontrado}\n` +
-              `   • Esperado: ${f.esperado}`
-          )
-          .join('\n\n') +
-        `\n\nNota Cautelar: Algumas divergências podem ser prática comercial prevista em contrato.`
-    );
-    setContestacaoOpen(true);
-  };
+    const body =
+      `NOTIFICAÇÃO FORMAL DE CONTESTAÇÃO DE DEVOLUÇÃO (finNFe = 4)\n` +
+      `====================================================================\n` +
+      `NF-e Contestada: Nº ${dev.numeroNfe} | Chave: ${chaveDev}\n` +
+      `Chave Referenciada (<refNFe>): ${refKey}\n` +
+      `Cliente Emitente: ${dev.clienteNome} (${dev.clienteCod} • CNPJ ${dev.clienteCnpj})\n` +
+      `Valor da Nota: ${formatCurrency(dev.valor)} | Score Estrutural: ${dev.score}/100\n\n` +
+      `EVIDÊNCIAS TÉCNICAS E XPATH:\n` +
+      dev.falhas
+        .map(
+          (f, i) =>
+            `${i + 1}. [${f.severidade}] ${f.regra}\n` +
+            `   • Descrição: ${f.descricao}\n` +
+            `   • XPath XML: ${f.xpath}\n` +
+            `   • Encontrado: ${f.encontrado}\n` +
+            `   • Esperado: ${f.esperado}`
+        )
+        .join('\n\n') +
+      `\n\nNota Cautelar: Sujeito às franquias e SLAs previstos no acordo comercial entre as partes.`;
 
-  const baixarContestacaoPdf = () => {
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4',
+    setLegalActionPayload({
+      kind: 'CONTESTACAO',
+      title: `Notificação de Contestação — NF-e Devolução Nº ${dev.numeroNfe}`,
+      subtitle:
+        'Validação estrutural e protocolar (Módulo 11 + campos internos XML + cStat 100).',
+      badgeText: `Score ${dev.score}/100 • ${dev.falhas.length} inconsistência(s)`,
+      financialHighlightLabel: 'Valor em Auditoria',
+      financialHighlightValue: formatCurrency(dev.valor),
+      climateHighlightLabel: 'Massa Física Auditada',
+      climateHighlightValue: `${formatInteger(dev.qtdDevolvidaKg)} kg`,
+      documentBody: body,
+      whatsappMessage: `Olá, equipe Fiscal (${dev.clienteNome})! A NF-e de Devolução *Nº ${dev.numeroNfe}* (${formatCurrency(dev.valor)}) apresentou *${dev.falhas.length} inconsistência(s)* na conferência automática contra a venda original (${dev.falhas[0]?.regra ?? 'divergência documental'}). Podemos alinhar o ajuste/estorno?`,
+      fileNamePrefix: `Contestacao_Dev_${dev.numeroNfe}`,
     });
-    doc.setFillColor(15, 23, 42);
-    doc.rect(0, 0, 210, 24, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text('CARBONENGINE — NOTIFICACAO TECNICA DE CONTESTACAO FISCAL', 14, 12);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text(
-      'Dados preparados para emissao. A emissao fiscal/oficial e feita no sistema proprio (SEFAZ/ERP).',
-      14,
-      18
-    );
-    doc.setTextColor(15, 23, 42);
-    doc.setFont('courier', 'normal');
-    doc.setFontSize(8.5);
-    const linhas = doc.splitTextToSize(contestacaoTexto, 182);
-    doc.text(linhas, 14, 34);
-    doc.save(`Notificacao_Contestacao_${Date.now()}.pdf`);
   };
 
   const edges = useMemo(() => {
@@ -970,15 +1022,47 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeBlock.auditDocument.latestDockCheckin && (
+                    <Badge
+                      variant={
+                        activeBlock.auditDocument.latestDockCheckin
+                          .physicalStatus === 'NO_PHYSICAL_ENTRY'
+                          ? 'crimson'
+                          : activeBlock.auditDocument.latestDockCheckin
+                              .physicalStatus === 'RETAINED_AT_CLIENT'
+                          ? 'amber'
+                          : 'emerald'
+                      }
+                      className="text-[10px]"
+                    >
+                      Doca:{' '}
+                      {activeBlock.auditDocument.latestDockCheckin
+                        .physicalStatus === 'NO_PHYSICAL_ENTRY'
+                        ? 'Sem Entrada Física'
+                        : `${activeBlock.auditDocument.latestDockCheckin.measuredTempC}°C • ${activeBlock.auditDocument.latestDockCheckin.scaleWeightKg} kg`}
+                    </Badge>
+                  )}
+
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setDockCheckinOpen(true)}
+                    className="h-8 text-[11px]"
+                  >
+                    <ClipboardCheck className="h-3.5 w-3.5" />
+                    Check-in de Doca
+                  </Button>
+
                   {activeBlock.auditDocument.unbackedReturnValueBrl > 0 && (
                     <Button
-                      variant="outline"
+                      variant="danger"
                       size="sm"
                       onClick={() => abrirModalContestacaoBloco(activeBlock)}
                       className="h-8 text-[11px] mr-1"
                     >
-                      Contestação (
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Minuta de Glosa (
                       {formatCurrency(
                         activeBlock.auditDocument.unbackedReturnValueBrl
                       )}
@@ -1396,8 +1480,11 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                       </div>
 
                       <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs font-mono">
-                        <span className="text-slate-400 text-[10px]">
-                          Escopo 3
+                        <span
+                          className="text-slate-400 text-[10px] truncate max-w-[115px]"
+                          title={`${activeBlock.auditDocument.transportScopeLabel ?? 'Escopo 3'} + ${activeBlock.auditDocument.disposalScopeLabel ?? 'Cat. 5'}`}
+                        >
+                          CO2e Operacional
                         </span>
                         <span className="font-bold text-emerald-400">
                           {formatNumber(
@@ -1410,6 +1497,35 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Faixa de Rótulos GHG Protocol & Validação Estrutural (Zero Dupla Contagem) */}
+              <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="sage" className="text-[10px]">
+                    Validação Estrutural &amp; Protocolar (cStat 100)
+                  </Badge>
+                  <Badge variant="slate" className="text-[10px]">
+                    Frete:{' '}
+                    {activeBlock.auditDocument.transportScopeLabel ??
+                      'Escopo 3 • Cat. 4'}
+                  </Badge>
+                  <Badge variant="slate" className="text-[10px]">
+                    Fim de Vida:{' '}
+                    {activeBlock.auditDocument.disposalScopeLabel ??
+                      'Escopo 3 • Cat. 5'}
+                  </Badge>
+                </div>
+                <span className="font-mono text-slate-500 dark:text-slate-400">
+                  Cat. 1 Informativo (Não somado):{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {formatNumber(
+                      activeBlock.auditDocument.totalEmbeddedFoodCo2eKg,
+                      1
+                    )}{' '}
+                    kg CO2e
+                  </strong>
+                </span>
               </div>
 
               {/* Tabela de Conciliação de Itens */}
@@ -1440,7 +1556,19 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {activeBlock.auditDocument.items.map((item) => (
+                        {activeBlock.auditDocument.items.map((item) => {
+                          const isCumulativeOnlyExceed =
+                            item.discrepancyFlags.includes('QuantityExceeded') &&
+                            item.soldWeightKg > 0 &&
+                            item.returnedWeightKg <= item.soldWeightKg * 1.005;
+                          const siblingNfes = item.siblingReturnNfeNumbers ?? [];
+                          const hasMultipleReturnsForSameItem =
+                            siblingNfes.length > 1 ||
+                            (item.cumulativeReturnedWeightKg != null &&
+                              item.cumulativeReturnedWeightKg >
+                                item.returnedWeightKg + 0.01);
+
+                          return (
                           <tr
                             key={item.id}
                             onClick={() =>
@@ -1456,22 +1584,62 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                               #{item.returnNfeNumber} • {item.productDescription}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
-                              {item.soldQuantity} {item.soldUnit} →{' '}
-                              <strong className="text-slate-900 dark:text-slate-100">
-                                {item.returnedQuantity} {item.returnedUnit}
-                              </strong>
+                              <div>
+                                {item.soldQuantity} {item.soldUnit} →{' '}
+                                <strong className="text-slate-900 dark:text-slate-100">
+                                  {item.returnedQuantity} {item.returnedUnit}
+                                </strong>
+                              </div>
+                              {item.returnedUnit !== 'KG' && (
+                                <span className="block text-[10px] text-slate-400">
+                                  ~{formatNumber(item.returnedWeightKg, 1)} kg est.
+                                </span>
+                              )}
+                              {hasMultipleReturnsForSameItem && (
+                                <span
+                                  className={`block text-[10px] font-semibold mt-0.5 ${
+                                    item.discrepancyFlags.includes('QuantityExceeded')
+                                      ? 'text-crimson-600 dark:text-red-400'
+                                      : 'text-amber-600 dark:text-amber-400'
+                                  }`}
+                                  title={
+                                    siblingNfes.length > 1
+                                      ? `Soma cumulativa nas NFs de devolução: ${siblingNfes.map((n) => `#${n}`).join(', ')}`
+                                      : undefined
+                                  }
+                                >
+                                  Acumulado:{' '}
+                                  {item.soldUnit === item.returnedUnit &&
+                                  item.cumulativeReturnedQuantity != null
+                                    ? `${item.cumulativeReturnedQuantity} ${item.returnedUnit}`
+                                    : `${formatNumber(item.cumulativeReturnedWeightKg ?? item.returnedWeightKg, 1)} kg`}
+                                  {siblingNfes.length > 1
+                                    ? ` (${siblingNfes.length} NFs)`
+                                    : ''}
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
                               {formatCurrency(item.soldUnitPrice)} →{' '}
                               <strong
                                 className={
-                                  item.unitPriceDifference > 0
+                                  Math.abs(item.unitPriceDifference) > 0.03 ||
+                                  item.discrepancyFlags.includes(
+                                    'UnitPriceDivergence'
+                                  )
                                     ? 'text-crimson-600 dark:text-red-400'
                                     : 'text-slate-900 dark:text-slate-100'
                                 }
                               >
                                 {formatCurrency(item.returnedUnitPrice)}
                               </strong>
+                              <span className="text-[10px] text-slate-400 ml-1">
+                                /
+                                {item.soldUnit &&
+                                item.soldUnit === item.returnedUnit
+                                  ? item.returnedUnit
+                                  : 'KG'}
+                              </span>
                             </td>
                             <td className="py-2.5 px-3">
                               <div className="flex flex-wrap gap-1">
@@ -1482,13 +1650,18 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                                   const badgeMeta =
                                     DISCREPANCY_BADGE_MAP[fl] ??
                                     DISCREPANCY_BADGE_MAP.None;
+                                  const badgeLabel =
+                                    fl === 'QuantityExceeded' &&
+                                    isCumulativeOnlyExceed
+                                      ? 'Acumulado > Vendido (R04)'
+                                      : badgeMeta.label;
                                   return (
                                     <Badge
                                       key={fl}
                                       variant={badgeMeta.variant}
                                       className="text-[10px]"
                                     >
-                                      {badgeMeta.label}
+                                      {badgeLabel}
                                     </Badge>
                                   );
                                 })}
@@ -1530,7 +1703,8 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -2162,7 +2336,14 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
 
           {drawerNode && drawerNode.kind === 'AUDIT_ITEM' && (
             <div className="space-y-4 min-w-0 pr-2">
-              <Badge variant="slate">Conciliação do Item (audit_items)</Badge>
+              <div className="flex flex-wrap items-center gap-2 pr-6">
+                <Badge variant="slate">Conciliação do Item (audit_items)</Badge>
+                {drawerNode.data.matchStrategy === 'DfeReferenciado' && (
+                  <Badge variant="emerald" className="font-mono text-[10px]">
+                    &lt;DFeReferenciado&gt; (chaveAcesso + nItem)
+                  </Badge>
+                )}
+              </div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {drawerNode.data.productDescription} (NCM {drawerNode.data.ncm})
               </h3>
@@ -2174,7 +2355,15 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                     </span>
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                       {drawerNode.data.soldQuantity} {drawerNode.data.soldUnit}{' '}
-                      ({formatCurrency(drawerNode.data.soldUnitPrice)}/kg)
+                      ({formatCurrency(drawerNode.data.soldUnitPrice)}/
+                      {drawerNode.data.soldUnit ===
+                      drawerNode.data.returnedUnit
+                        ? drawerNode.data.returnedUnit
+                        : 'KG'}
+                      )
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500 block mt-0.5">
+                      Massa normalizada: {drawerNode.data.soldWeightKg} kg
                     </span>
                   </div>
                   <div>
@@ -2184,10 +2373,67 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                       {drawerNode.data.returnedQuantity}{' '}
                       {drawerNode.data.returnedUnit} (
-                      {formatCurrency(drawerNode.data.returnedUnitPrice)}/kg)
+                      {formatCurrency(drawerNode.data.returnedUnitPrice)}/
+                      {drawerNode.data.soldUnit ===
+                      drawerNode.data.returnedUnit
+                        ? drawerNode.data.returnedUnit
+                        : 'KG'}
+                      )
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500 block mt-0.5">
+                      Massa normalizada: {drawerNode.data.returnedWeightKg} kg
                     </span>
                   </div>
                 </div>
+
+                {((drawerNode.data.siblingReturnNfeNumbers?.length ?? 0) > 1 ||
+                  drawerNode.data.discrepancyFlags.includes(
+                    'QuantityExceeded'
+                  )) && (() => {
+                  const cumKg =
+                    drawerNode.data.cumulativeReturnedWeightKg ??
+                    drawerNode.data.returnedWeightKg;
+                  const cumQty =
+                    drawerNode.data.cumulativeReturnedQuantity ??
+                    drawerNode.data.returnedQuantity;
+                  const cumPct =
+                    drawerNode.data.soldWeightKg > 0
+                      ? ((cumKg / drawerNode.data.soldWeightKg) * 100).toFixed(1)
+                      : '100.0';
+                  const sibs = drawerNode.data.siblingReturnNfeNumbers ?? [];
+                  return (
+                    <div className="pt-2.5 mt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 block">
+                        Saldo Cumulativo contra o Item da Nota Pai (Regra R04)
+                      </span>
+                      <div className="font-mono text-[11px] text-slate-700 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Total devolvido acumulado:{' '}
+                          <strong
+                            className={
+                              drawerNode.data.discrepancyFlags.includes(
+                                'QuantityExceeded'
+                              )
+                                ? 'text-crimson-600 dark:text-red-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }
+                          >
+                            {drawerNode.data.soldUnit ===
+                            drawerNode.data.returnedUnit
+                              ? `${cumQty} ${drawerNode.data.returnedUnit} (${cumKg} kg)`
+                              : `${cumKg} kg`}{' '}
+                            — {cumPct}% do vendido
+                          </strong>
+                        </span>
+                        {sibs.length > 1 && (
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            NFs somadas: {sibs.map((n) => `#${n}`).join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -2256,61 +2502,37 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
         </DialogContent>
       </Dialog>
 
-      {/* MODAL DE NOTIFICAÇÃO DE CONTESTAÇÃO */}
-      <Dialog open={contestacaoOpen} onOpenChange={setContestacaoOpen}>
-        <DialogContent className="max-w-2xl">
-          <div className="space-y-4 min-w-0 pr-2">
-            <div>
-              <Badge variant="slate" className="mb-1.5">
-                Minuta Técnica Pré-Preenchida
-              </Badge>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                {contestacaoTitulo}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Dados preparados para emissão. A emissão fiscal/oficial é feita
-                no sistema próprio (SEFAZ/ERP).
-              </p>
-            </div>
+      {/* MODAL UNIFICADO: GERADOR 1-CLIQUE DE CONTESTAÇÃO COMERCIAL & LEI 14.016 */}
+      <LegalActionModal
+        payload={legalActionPayload}
+        open={Boolean(legalActionPayload)}
+        onOpenChange={(open) => !open && setLegalActionPayload(null)}
+      />
 
-            <textarea
-              value={contestacaoTexto}
-              onChange={(e) => setContestacaoTexto(e.target.value)}
-              rows={14}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3.5 font-mono text-[11px] text-slate-800 dark:text-slate-200 leading-relaxed focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none"
-            />
-
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleCopyKey(contestacaoTexto)}
-              >
-                {copiedKey === contestacaoTexto ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    Copiado
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    Copiar Texto
-                  </>
-                )}
-              </Button>
-
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={baixarContestacaoPdf}
-              >
-                <Download className="h-3.5 w-3.5" />
-                Baixar PDF
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {/* MODAL DE CHECK-IN FÍSICO DE PORTARIA / DOCA */}
+      <DockCheckinModal
+        block={activeBlock}
+        open={dockCheckinOpen}
+        onOpenChange={setDockCheckinOpen}
+        onCheckinCompleted={(res) => {
+          setBlocks((prev) =>
+            prev.map((b) =>
+              b.idGuidBlockAudit === res.updatedBlock.idGuidBlockAudit
+                ? res.updatedBlock
+                : b
+            )
+          );
+          setActionMessage({
+            type: 'success',
+            text:
+              res.checkin.physicalStatus === 'NO_PHYSICAL_ENTRY'
+                ? 'Check-in registrado: Sem Entrada Física constatada — nota travada p/ glosa integral!'
+                : `Check-in físico salvo (${res.checkin.measuredTempC}°C • Janela Q10: ${res.vidaUtil.formatado}).`,
+          });
+          setTimeout(() => setActionMessage(null), 4000);
+        }}
+        onOpenRescueMap={onOpenRescueMapForBlock}
+      />
     </div>
   );
 };

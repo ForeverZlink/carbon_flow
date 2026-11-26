@@ -627,10 +627,12 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
       routeDistanceKm: 98.4,
       totalReturnedWeightKg: 860.0, // 320 + 240 + 300
       totalFinancialLossBrl: 13936.0, // Mercadoria (5280+5256+1920 = 12456) + CT-e (1480)
-      totalEmbeddedFoodCo2eKg: 1288.0, // (560kg * 1.55) + (300kg * 1.40) = 868 + 420
-      totalDeadFreightCo2eKg: 35.5, // 0.86t * 196.8km (ida+volta) * 0.21
-      totalDisposalCo2eKg: 598.2, // (560kg * 0.72) + (300kg * 0.65) = 403.2 + 195
-      totalCo2eKg: 1921.7,
+      totalEmbeddedFoodCo2eKg: 1288.0, // Cat. 1 (informativo FLW, não somado ao operacional)
+      totalDeadFreightCo2eKg: 35.5, // Escopo 3 Cat. 4 (0.86t * 196.8km * 0.21)
+      totalDisposalCo2eKg: 598.2, // Escopo 3 Cat. 5 ((560kg * 0.72) + (300kg * 0.65))
+      totalCo2eKg: 633.7, // Operacional evitável (Frete 35.5 + Descarte 598.2 — sem dupla contagem Cat. 1)
+      transportScopeLabel: 'Escopo 3 • Cat. 4 (Frete Contratado c/ CT-e)',
+      disposalScopeLabel: 'Escopo 3 • Cat. 5 (Resíduos da Operação no CD)',
       lossReasonCategory: 'DOCK_DELAY & COLD_CHAIN_EXCURSION',
       lossReasonSummary:
         '3 devoluções parciais contra a NF-e Pai #118.420: atraso de 4h20 na fila da doca seguido de elevação térmica (11.4°C) e divergência de preço unitário (+R$ 5,40/kg na 2ª nota).',
@@ -667,7 +669,7 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           embeddedFoodCo2eKg: 496.0,
           deadFreightCo2eKg: 13.2,
           disposalCo2eKg: 230.4,
-          totalCo2eKg: 739.6,
+          totalCo2eKg: 243.6,
           disposalDestination: 'Landfill',
           createdAtUtc: '2026-03-24T17:12:00Z',
         },
@@ -701,7 +703,7 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           embeddedFoodCo2eKg: 372.0,
           deadFreightCo2eKg: 9.9,
           disposalCo2eKg: 172.8,
-          totalCo2eKg: 554.7,
+          totalCo2eKg: 182.7,
           disposalDestination: 'Landfill',
           createdAtUtc: '2026-03-24T17:12:00Z',
         },
@@ -736,7 +738,7 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           embeddedFoodCo2eKg: 420.0,
           deadFreightCo2eKg: 12.4,
           disposalCo2eKg: 195.0,
-          totalCo2eKg: 627.4,
+          totalCo2eKg: 207.4,
           disposalDestination: 'Landfill',
           createdAtUtc: '2026-03-24T17:12:00Z',
         },
@@ -873,7 +875,7 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
         modFrete: 0,
         finNFe: 4,
         infCpl:
-          'DEVOLUCAO PARCIAL REF NF 118590 - 400 KG ALFACE AMERICANA COM MURCHA POR QUEBRA TERMICA NO BAU (13.8C).',
+          'DEVOLUCAO PARCIAL REF NF 118590 - 360 KG (60% DO LOTE) ALFACE AMERICANA COM MURCHA POR QUEBRA TERMICA NO BAU (13.8C).',
         infAdFisco: '',
         cStat: 100,
         chavesNFeReferenciadas: [CHAVE_PAI_RIBEIRAO],
@@ -881,10 +883,10 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           {
             id: 'vol-45902-1',
             nfe55Id: 'nfe55-ret-45902',
-            qVol: 67,
+            qVol: 60,
             esp: 'ENGRADADO',
-            pesoL: 400.0,
-            pesoB: 428.0,
+            pesoL: 360.0,
+            pesoB: 388.0,
           },
         ],
         itens: [
@@ -897,12 +899,12 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
             xProd: 'ALFACE AMERICANA HIDROPONICA LAVADA PCT',
             cfop: 5202,
             uCom: 'KG',
-            qCom: 400,
-            vProd: 3280.0,
+            qCom: 360,
+            vProd: 2952.0,
             cEAN: '7898123450705',
           },
         ],
-        xmlRaw: `<nfeProc versao="4.00"><NFe><infNFe Id="NFe${CHAVE_DEV_RAO_1}"><ide><mod>55</mod><nNF>45902</nNF><finNFe>4</finNFe><NFref><refNFe>${CHAVE_PAI_RIBEIRAO}</refNFe></NFref></ide><det nItem="1"><prod><cProd>ITM-0705</cProd><NCM>07051100</NCM><CFOP>5202</CFOP><uCom>KG</uCom><qCom>400.0000</qCom><vProd>3280.00</vProd></prod></det></infNFe></NFe></nfeProc>`,
+        xmlRaw: `<nfeProc versao="4.00"><NFe><infNFe Id="NFe${CHAVE_DEV_RAO_1}"><ide><mod>55</mod><nNF>45902</nNF><finNFe>4</finNFe><NFref><refNFe>${CHAVE_PAI_RIBEIRAO}</refNFe></NFref></ide><det nItem="1"><prod><cProd>ITM-0705</cProd><NCM>07051100</NCM><CFOP>5202</CFOP><uCom>KG</uCom><qCom>360.0000</qCom><vProd>2952.00</vProd></prod></det></infNFe></NFe></nfeProc>`,
       },
       {
         id: 'nfe55-ret-45918',
@@ -918,7 +920,7 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
         processingStatus: 'Completed',
         calculatedAt: '2026-03-25T16:10:00Z',
         calculationEngineVersion: 'v1.0.0',
-        natOp: 'DEVOLUCAO DE COMPRA (2A NOTA EXCEDENTE)',
+        natOp: 'DEVOLUCAO DE COMPRA (2A NOTA FRACIONADA 60%)',
         nNF: 45918,
         dhEmi: '2026-03-25T15:55:00-03:00',
         emit: {
@@ -942,7 +944,7 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
         modFrete: 0,
         finNFe: 4,
         infCpl:
-          'COMPLEMENTO DEVOLUCAO REF NF 118590 - +310 KG DE ALFACE AMERICANA (SOMA DAS 2 DEVOLUCOES = 710 KG CONTRA 600 KG VENDIDOS!).',
+          '2A DEVOLUCAO PARCIAL REF NF 118590 - +360 KG (60% DO LOTE) DE ALFACE AMERICANA (ACUMULADO 60%+60% = 720 KG CONTRA 600 KG VENDIDOS!).',
         infAdFisco: '',
         cStat: 100,
         chavesNFeReferenciadas: [CHAVE_PAI_RIBEIRAO],
@@ -950,10 +952,10 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           {
             id: 'vol-45918-1',
             nfe55Id: 'nfe55-ret-45918',
-            qVol: 52,
+            qVol: 60,
             esp: 'ENGRADADO',
-            pesoL: 310.0,
-            pesoB: 330.0,
+            pesoL: 360.0,
+            pesoB: 388.0,
           },
         ],
         itens: [
@@ -966,12 +968,12 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
             xProd: 'ALFACE AMERICANA HIDROPONICA LAVADA PCT',
             cfop: 5202,
             uCom: 'KG',
-            qCom: 310, // 400 + 310 = 710 KG > 600 KG vendidos!
-            vProd: 2542.0,
+            qCom: 360, // 360 (60%) + 360 (60%) = 720 KG (120%) > 600 KG vendidos!
+            vProd: 2952.0,
             cEAN: '7898123450705',
           },
         ],
-        xmlRaw: `<nfeProc versao="4.00"><NFe><infNFe Id="NFe${CHAVE_DEV_RAO_2}"><ide><mod>55</mod><nNF>45918</nNF><finNFe>4</finNFe><NFref><refNFe>${CHAVE_PAI_RIBEIRAO}</refNFe></NFref></ide><det nItem="1"><prod><cProd>ITM-0705</cProd><NCM>07051100</NCM><CFOP>5202</CFOP><uCom>KG</uCom><qCom>310.0000</qCom><vProd>2542.00</vProd></prod></det></infNFe></NFe></nfeProc>`,
+        xmlRaw: `<nfeProc versao="4.00"><NFe><infNFe Id="NFe${CHAVE_DEV_RAO_2}"><ide><mod>55</mod><nNF>45918</nNF><finNFe>4</finNFe><NFref><refNFe>${CHAVE_PAI_RIBEIRAO}</refNFe></NFref></ide><det nItem="1"><prod><cProd>ITM-0705</cProd><NCM>07051100</NCM><CFOP>5202</CFOP><uCom>KG</uCom><qCom>360.0000</qCom><vProd>2952.00</vProd></prod></det></infNFe></NFe></nfeProc>`,
       },
     ],
     freightCtes: [
@@ -1033,17 +1035,19 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
       destinationMunCode: '3543402',
       destinationMunName: 'Ribeirão Preto - SP',
       routeDistanceKm: 314.2,
-      totalReturnedWeightKg: 710.0,
-      totalFinancialLossBrl: 8012.0, // 3280 + 2542 + 2190 CT-e
-      totalEmbeddedFoodCo2eKg: 837.8, // 710 * 1.18
-      totalDeadFreightCo2eKg: 93.7, // 0.71t * 628.4km * 0.21
-      totalDisposalCo2eKg: 440.2, // 710 * 0.62
-      totalCo2eKg: 1371.7,
-      lossReasonCategory: 'COLD_CHAIN_BREAK & QUANTITY_EXCEEDED',
+      totalReturnedWeightKg: 720.0,
+      totalFinancialLossBrl: 8094.0, // 2952 + 2952 + 2190 CT-e
+      totalEmbeddedFoodCo2eKg: 849.6, // 720 * 1.18 (Cat. 1 informativo)
+      totalDeadFreightCo2eKg: 95.0, // Escopo 3 Cat. 4
+      totalDisposalCo2eKg: 446.4, // Escopo 3 Cat. 5 (720 * 0.62)
+      totalCo2eKg: 541.4, // Operacional evitável (sem dupla contagem Cat. 1)
+      transportScopeLabel: 'Escopo 3 • Cat. 4 (Frete Contratado c/ CT-e)',
+      disposalScopeLabel: 'Escopo 3 • Cat. 5 (Resíduos da Operação no CD)',
+      lossReasonCategory: 'COLD_CHAIN_BREAK & CUMULATIVE_OVER_RETURN',
       lossReasonSummary:
-        'A soma das 2 NF-es de devolução referenciando a NF-e Pai #118.590 totaliza 710 kg para o item ITM-0705, excedendo os 600 kg originalmente faturados em +110 kg (R$ 902,00 sem lastro fiscal).',
+        'Devolução fracionada cumulativa (60% + 60% = 120%): 2 NF-es de 360 kg cada contra a NF-e Pai #118.590 somam 720 kg sobre 600 kg vendidos (+120 kg / R$ 984,00 sem lastro fiscal).',
       integrityScore: 48,
-      unbackedReturnValueBrl: 902.0, // 110 kg excedentes * R$ 8,20
+      unbackedReturnValueBrl: 984.0, // 120 kg excedentes * R$ 8,20
       items: [
         {
           id: 'ai-rao-01',
@@ -1055,28 +1059,28 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           ncm: '07051100',
           ean: '7898123450705',
           cfop: '5202',
-          productDescription: 'ALFACE AMERICANA HIDROPONICA (1ª Dev Parcial)',
+          productDescription: 'ALFACE AMERICANA HIDROPONICA (1ª Dev Parcial — 60%)',
           emissionCategoryName:
             'Folhosas Hidropônicas Refrigeradas (Alface / Rúcula)',
           requiresRefrigeration: true,
           soldQuantity: 600,
           soldUnit: 'KG',
-          returnedQuantity: 400,
+          returnedQuantity: 360,
           returnedUnit: 'KG',
           soldWeightKg: 600,
-          returnedWeightKg: 400,
-          physicalLossPercent: 66.7,
+          returnedWeightKg: 360,
+          physicalLossPercent: 60.0,
           soldUnitPrice: 8.2,
           returnedUnitPrice: 8.2,
           unitPriceDifference: 0,
           soldTotalValue: 4920.0,
-          returnedTotalValue: 3280.0,
+          returnedTotalValue: 2952.0,
           matchStrategy: 'ExactCodeAndEan',
           discrepancyFlags: ['None'],
-          embeddedFoodCo2eKg: 472.0,
-          deadFreightCo2eKg: 52.8,
-          disposalCo2eKg: 248.0,
-          totalCo2eKg: 772.8,
+          embeddedFoodCo2eKg: 424.8,
+          deadFreightCo2eKg: 47.5,
+          disposalCo2eKg: 223.2,
+          totalCo2eKg: 270.7,
           disposalDestination: 'Landfill',
           createdAtUtc: '2026-03-25T16:50:00Z',
         },
@@ -1091,28 +1095,28 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           ean: '7898123450705',
           cfop: '5202',
           productDescription:
-            'ALFACE AMERICANA HIDROPONICA (2ª Dev — Excede Saldo Vendido!)',
+            'ALFACE AMERICANA HIDROPONICA (2ª Dev Parcial — +60% → Acumulado 120%!)',
           emissionCategoryName:
             'Folhosas Hidropônicas Refrigeradas (Alface / Rúcula)',
           requiresRefrigeration: true,
           soldQuantity: 600,
           soldUnit: 'KG',
-          returnedQuantity: 310,
+          returnedQuantity: 360,
           returnedUnit: 'KG',
           soldWeightKg: 600,
-          returnedWeightKg: 310,
-          physicalLossPercent: 51.7, // Acumulado = 118.4% (>100%!)
+          returnedWeightKg: 360,
+          physicalLossPercent: 60.0, // Acumulado = 120.0% (>100%!)
           soldUnitPrice: 8.2,
           returnedUnitPrice: 8.2,
           unitPriceDifference: 0,
           soldTotalValue: 4920.0,
-          returnedTotalValue: 2542.0,
+          returnedTotalValue: 2952.0,
           matchStrategy: 'ExactCodeAndEan',
           discrepancyFlags: ['QuantityExceeded'],
-          embeddedFoodCo2eKg: 365.8,
-          deadFreightCo2eKg: 40.9,
-          disposalCo2eKg: 192.2,
-          totalCo2eKg: 598.9,
+          embeddedFoodCo2eKg: 424.8,
+          deadFreightCo2eKg: 47.5,
+          disposalCo2eKg: 223.2,
+          totalCo2eKg: 270.7,
           disposalDestination: 'Landfill',
           createdAtUtc: '2026-03-25T16:50:00Z',
         },
@@ -1411,14 +1415,16 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
       routeDistanceKm: 78.6,
       totalReturnedWeightKg: 350.0,
       totalFinancialLossBrl: 8100.0, // 5700 + 1280 + 1120 CT-e
-      totalEmbeddedFoodCo2eKg: 3580.0, // (150kg * 22.0) + (200kg * 1.40) = 3300 + 280
+      totalEmbeddedFoodCo2eKg: 3580.0, // Cat. 1 informativo
       totalDeadFreightCo2eKg: 11.5,
       totalDisposalCo2eKg: 257.5, // (150 * 0.85) + (200 * 0.65)
-      totalCo2eKg: 3849.0,
+      totalCo2eKg: 269.0, // Operacional evitável (11.5 + 257.5 — sem dupla contagem Cat. 1)
+      transportScopeLabel: 'Escopo 1 (Frota Própria na 2ª NF) / Cat. 4 (1ª NF)',
+      disposalScopeLabel: 'Escopo 3 • Cat. 5 (Resíduos da Operação no CD)',
       lossReasonCategory: 'COMMERCIAL_WINDOW & CFOP_INCOHERENT',
       lossReasonSummary:
-        'Alta intensidade de carbono embutido (150 kg de carne bovina = 3.300 kgCO2e). A 2ª nota de devolução (#46.019) utilizou CFOP 6202 (interestadual) para operação interna SP→SP e não possui CT-e vinculado.',
-      integrityScore: 77,
+        'Alta pegada agrícola embutida (150 kg de carne bovina = 3.300 kgCO2e Cat. 1). A 2ª nota de devolução (#46.019) utilizou CFOP 6202 (interestadual) para operação interna SP→SP.',
+      integrityScore: 80,
       unbackedReturnValueBrl: 1280.0,
       items: [
         {
@@ -1451,7 +1457,7 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           embeddedFoodCo2eKg: 3300.0,
           deadFreightCo2eKg: 4.9,
           disposalCo2eKg: 127.5,
-          totalCo2eKg: 3432.4,
+          totalCo2eKg: 132.4,
           disposalDestination: 'Landfill',
           createdAtUtc: '2026-03-26T15:32:00Z',
         },
@@ -1481,11 +1487,11 @@ export const FISCAL_LINEAGE_BLOCKS: FiscalLineageBlock[] = [
           soldTotalValue: 9600.0,
           returnedTotalValue: 1280.0,
           matchStrategy: 'ExactCodeAndEan',
-          discrepancyFlags: ['CfopIncoherent', 'MissingCteEvidence'],
+          discrepancyFlags: ['CfopIncoherent'],
           embeddedFoodCo2eKg: 280.0,
           deadFreightCo2eKg: 6.6,
           disposalCo2eKg: 130.0,
-          totalCo2eKg: 416.6,
+          totalCo2eKg: 136.6,
           disposalDestination: 'Landfill',
           createdAtUtc: '2026-03-26T15:32:00Z',
         },

@@ -22,6 +22,7 @@ import { CarbonMap } from '@/components/CarbonMap';
 import { AnalyticsCharts } from '@/components/AnalyticsCharts';
 import { CriticalIncidentsQueue } from '@/components/CriticalIncidentsQueue';
 import { ClientProfitabilityCard } from '@/components/ClientProfitabilityCard';
+import { ExecutiveRoiCalculator } from '@/components/ExecutiveRoiCalculator';
 import { TriageModal } from '@/components/TriageModal';
 import { ManualIncidentModal } from '@/components/ManualIncidentModal';
 import { FiscalLineageView } from '@/components/FiscalLineageView';
@@ -204,6 +205,9 @@ export function App() {
     useState<RefusedLoadIncident | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [paramRevision, setParamRevision] = useState(0);
+  const [dockTempOverrideC, setDockTempOverrideC] = useState<number | null>(
+    null
+  );
 
   const isApiMode = apiStatus.mode === 'API';
 
@@ -847,6 +851,7 @@ export function App() {
                     loading={isApiMode && apiLoading}
                     onInspectClientAudit={() => setActiveTab('audit')}
                   />
+                  <ExecutiveRoiCalculator kpis={kpiSummary} />
                   <AnalyticsCharts
                     suppliers={currentSuppliers}
                     monthlyData={monthlyTrendData}
@@ -878,6 +883,7 @@ export function App() {
                     <CarbonMap
                       suppliers={currentSuppliers}
                       selectedSupplierId={selectedSupplierId}
+                      externalTempC={dockTempOverrideC}
                       onSelectSupplier={(sup) =>
                         setSelectedSupplierId(sup ? sup.id : null)
                       }
@@ -1033,6 +1039,25 @@ export function App() {
                 <FiscalLineageView
                   supplierFilterId={supplierTableFilterId}
                   onClearSupplierFilter={() => setSupplierTableFilterId(null)}
+                  onOpenRescueMapForBlock={(blk, tempC) => {
+                    setDockTempOverrideC(tempC);
+                    const destCity = (
+                      blk.parentSaleNfe.dest.xMun ||
+                      blk.auditDocument.destinationMunName ||
+                      ''
+                    ).toLowerCase();
+                    const matchSup =
+                      currentSuppliers.find((s) =>
+                        destCity.includes(s.cidade.toLowerCase())
+                      ) ?? currentSuppliers[0];
+                    if (matchSup) {
+                      setSelectedSupplierId(matchSup.id);
+                    }
+                    setActiveTab('map');
+                    showToast(
+                      `Mapa aberto com temperatura real da doca (${tempC.toFixed(1)}°C).`
+                    );
+                  }}
                 />
               )}
 

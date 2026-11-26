@@ -76,7 +76,9 @@ export function buildKpisFromApi(
     (acc, b) =>
       acc +
       b.auditDocument.items.filter(
-        (i) => i.matchStrategy !== 'ExactCodeAndEan'
+        (i) =>
+          i.matchStrategy !== 'ExactCodeAndEan' &&
+          i.matchStrategy !== 'DfeReferenciado'
       ).length,
     0
   );

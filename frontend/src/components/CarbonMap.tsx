@@ -22,8 +22,14 @@ import {
   Loader2,
   AlertCircle,
   MessageCircle,
+  FileCheck2,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui/primitives';
+import {
+  LegalActionModal,
+  LegalActionPayload,
+  buildLei14016Payload,
+} from '@/components/LegalActionModal';
 import {
   NoteAutocomplete,
   AutocompleteOption,
@@ -52,6 +58,7 @@ interface CarbonMapProps {
   onSelectSupplier: (supplier: SupplierNode | null) => void;
   onFilterAuditBySupplier: (supplierId: string) => void;
   onOpenSimulator: () => void;
+  externalTempC?: number | null;
 }
 
 function createCurvedRoute(
@@ -123,6 +130,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
   onSelectSupplier,
   onFilterAuditBySupplier,
   onOpenSimulator,
+  externalTempC,
 }) => {
   const [mapStyle, setMapStyle] = useState<'light' | 'dark'>('light');
   const [mapCenter, setMapCenter] = useState<[number, number]>([-22.75, -46.9]);
@@ -135,6 +143,15 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
     null
   );
   const [tickParam, setTickParam] = useState(0);
+  const [legalPayload, setLegalPayload] = useState<LegalActionPayload | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (typeof externalTempC === 'number' && !Number.isNaN(externalTempC)) {
+      setTempBauC(externalTempC);
+    }
+  }, [externalTempC]);
 
   // Estado da chamada real a GET /api/v1/map/isochrone
   const [apiIsochrone, setApiIsochrone] = useState<IsochroneMapResult | null>(
@@ -808,15 +825,54 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                   selectedSupplier.prejuizoMercadoriaBRL > 0
                     ? selectedSupplier.prejuizoMercadoriaBRL
                     : pesoEstimadoKg *
-                    fatorProdutoSelecionado.precoReferenciaBrlKg;
-                const valorRecuperavel = Math.round(valorOriginalEstimado * 0.7);
+                      fatorProdutoSelecionado.precoReferenciaBrlKg;
+                const descontoDinamicoPct =
+                  vidaUtil.minutosRestantesTotal < 180
+                    ? 45
+                    : vidaUtil.minutosRestantesTotal < 420
+                    ? 30
+                    : 20;
+                const valorRecuperavel = Math.round(
+                  valorOriginalEstimado * (1 - descontoDinamicoPct / 100)
+                );
                 const isDonation =
                   selectedReceptor.tipo === 'BANCO_ALIMENTOS' ||
                   selectedReceptor.tipo === 'COMPOSTAGEM';
 
+                // Contrafactual defensável: Baseline (Aterro Cat. 5 + Volta CD) - Emissão do frete de desvio até o receptor
+                const fatorAterro =
+                  parametros.fatorMetanoAterroKgCo2ePorKg.valor || 0.68;
+                const fatorDiesel =
+                  parametros.dieselRefrigeradoKgCo2ePorTkm.valor || 0.21;
+                const baselineAterroERetornoKg = Number(
+                  (
+                    pesoEstimadoKg * fatorAterro +
+                    (pesoEstimadoKg / 1000) *
+                      selectedSupplier.distanciaKm *
+                      fatorDiesel
+                  ).toFixed(1)
+                );
+                const freteDesvioKg = Number(
+                  (
+                    (pesoEstimadoKg / 1000) *
+                    selectedReceptor.distanciaKm *
+                    fatorDiesel
+                  ).toFixed(1)
+                );
+                const deltaLiquidoCo2eKg = Math.max(
+                  0,
+                  Number((baselineAterroERetornoKg - freteDesvioKg).toFixed(1))
+                );
+                const embeddedCat1Kg = Number(
+                  (
+                    pesoEstimadoKg *
+                    fatorProdutoSelecionado.fatorProducaoKgCo2ePorKg
+                  ).toFixed(1)
+                );
+
                 const whatsappMsg = isDonation
-                  ? `Olá, ${selectedReceptor.nome}! Temos uma carga disponível para retirada/entrega imediata: ${selectedSupplier.insumo} (~${pesoEstimadoKg} kg) próximo a ${selectedSupplier.cidade} (${selectedReceptor.distanciaKm} km • ~${selectedReceptor.tempoEstimadoMinutos} min). Tempo estimado até estragar: ${vidaUtil.formatado} (${tempBauC}°C). Podemos direcionar para vocês?`
-                  : `Olá, ${selectedReceptor.nome}! Oferta relâmpago de carga próxima a ${selectedSupplier.cidade} (${selectedReceptor.distanciaKm} km • ~${selectedReceptor.tempoEstimadoMinutos} min): ${selectedSupplier.insumo} (~${pesoEstimadoKg} kg) com 30% OFF — valor estimado R$ ${valorRecuperavel.toLocaleString('pt-BR')}. Tempo restante de validade: ${vidaUtil.formatado} (${tempBauC}°C). Tem interesse na retirada/recebimento imediato?`;
+                  ? `Olá, ${selectedReceptor.nome}! Temos carga disponível amparada pela Lei 14.016/2020: ${selectedSupplier.insumo} (~${pesoEstimadoKg} kg) próximo a ${selectedSupplier.cidade} (${selectedReceptor.distanciaKm} km • ~${selectedReceptor.tempoEstimadoMinutos} min). Janela útil Q10: ${vidaUtil.formatado} (${tempBauC}°C). Podemos direcionar para vocês?`
+                  : `Olá, ${selectedReceptor.nome}! Liquidação expressa próxima a ${selectedSupplier.cidade} (${selectedReceptor.distanciaKm} km • ~${selectedReceptor.tempoEstimadoMinutos} min): ${selectedSupplier.insumo} (~${pesoEstimadoKg} kg) com ${descontoDinamicoPct}% OFF — R$ ${valorRecuperavel.toLocaleString('pt-BR')}. Janela útil Q10: ${vidaUtil.formatado} (${tempBauC}°C). Interesse imediato?`;
 
                 const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
                   whatsappMsg
@@ -830,29 +886,83 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                       </span>
                       <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
                         {isDonation
-                          ? 'Zero Desperdício'
+                          ? 'Lei 14.016/2020'
                           : `~R$ ${valorRecuperavel.toLocaleString('pt-BR')}`}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                      {isDonation
-                        ? `Evita descarte em aterro (~${pesoEstimadoKg} kg) a ${selectedReceptor.tempoEstimadoMinutos} min da doca.`
-                        : `Recupera até 70% do valor da carga (~${pesoEstimadoKg} kg) antes de estragar.`}
-                    </p>
-                    <a
-                      href={whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full inline-flex items-center justify-center gap-2 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      {isDonation
-                        ? 'Acionar Recebimento no WhatsApp'
-                        : 'Enviar Oferta no WhatsApp (30% OFF)'}
-                    </a>
+
+                    {/* Contrafactual Climático Líquido */}
+                    <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-emerald-200/60 dark:border-emerald-900/50 px-2.5 py-1.5 font-mono text-[10px] space-y-0.5 text-slate-600 dark:text-slate-300">
+                      <div className="flex justify-between">
+                        <span>Baseline (Aterro + Volta):</span>
+                        <span>{baselineAterroERetornoKg} kg CO2e</span>
+                      </div>
+                      <div className="flex justify-between text-amber-700 dark:text-amber-400">
+                        <span>(-) Frete desvio ({selectedReceptor.distanciaKm} km):</span>
+                        <span>-{freteDesvioKg} kg CO2e</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-emerald-700 dark:text-emerald-400 border-t border-slate-200/70 dark:border-slate-800 pt-0.5">
+                        <span>(=) Delta Líquido Evitado:</span>
+                        <span>-{deltaLiquidoCo2eKg} kg CO2e</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLegalPayload(
+                            buildLei14016Payload({
+                              doadorNome: HEADQUARTERS_PLANT.razaoSocial,
+                              doadorCnpj: HEADQUARTERS_PLANT.cnpj,
+                              receptorNome: selectedReceptor.nome,
+                              receptorEndereco: selectedReceptor.endereco,
+                              receptorTipo: selectedReceptor.tipo,
+                              origemCidade: selectedSupplier.cidade,
+                              produtoDescricao: selectedSupplier.insumo,
+                              ncm: selectedSupplier.ncm,
+                              pesoKg: pesoEstimadoKg,
+                              valorOriginalBrl: valorOriginalEstimado,
+                              tempAtualC: tempBauC,
+                              janelaFormatada: vidaUtil.formatado,
+                              distanciaDesvioKm: selectedReceptor.distanciaKm,
+                              baselineAterroCo2eKg: baselineAterroERetornoKg,
+                              freteDesvioCo2eKg: freteDesvioKg,
+                              embeddedFoodCo2eKg: embeddedCat1Kg,
+                              descontoSugeridoPct: descontoDinamicoPct,
+                            })
+                          )
+                        }
+                        className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-emerald-600 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        {isDonation
+                          ? 'Emitir Termo Lei 14.016/2020 (1-Clique)'
+                          : `Gerar Proposta Comercial (${descontoDinamicoPct}% OFF)`}
+                      </button>
+
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        {isDonation
+                          ? 'Acionar Doação no WhatsApp'
+                          : `Disparar Oferta WhatsApp (${descontoDinamicoPct}% OFF)`}
+                      </a>
+                    </div>
                   </div>
                 );
               })()}
+
+              <div className="text-[10px] text-slate-400 dark:text-slate-500 leading-snug border-t border-slate-100 dark:border-slate-800 pt-1.5">
+                Premissas declaradas: Q10 = 2,0 (Van &apos;t Hoff) • Alcance
+                radial estimado por velocidade urbana média (
+                {parametros.velocidadeMediaUrbanaKmh.valor} km/h) • Raio urbano
+                padrão intramunicipal: 25 km.
+              </div>
 
               <div className="flex gap-2 pt-1">
                 <Button
@@ -876,6 +986,12 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
           )}
         </AnimatePresence>
       </div>
+
+      <LegalActionModal
+        payload={legalPayload}
+        open={Boolean(legalPayload)}
+        onOpenChange={(open) => !open && setLegalPayload(null)}
+      />
     </Card>
   );
 };
