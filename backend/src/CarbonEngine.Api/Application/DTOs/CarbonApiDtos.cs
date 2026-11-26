@@ -76,7 +76,9 @@ public sealed record NfeItemDto(
     string UCom,
     decimal QCom,
     decimal VProd,
-    string? CEAN
+    string? CEAN,
+    string? RefNfeKey = null,
+    int? RefNfeItem = null
 );
 
 /// <summary>
@@ -100,7 +102,8 @@ public sealed record Nfe55ResponseDto(
     NfeActorDto? Dest,
     IReadOnlyList<string> ChavesNFeReferenciadas,
     IReadOnlyList<NfeVolDto> Volumes,
-    IReadOnlyList<NfeItemDto> Itens
+    IReadOnlyList<NfeItemDto> Itens,
+    int ModFrete = 0
 );
 
 /// <summary>
@@ -144,7 +147,44 @@ public sealed record AuditDocumentDto(
     string LossReasonSummary,
     int IntegrityScore,
     decimal UnbackedReturnValueBrl,
-    IReadOnlyList<AuditItemDto> Items
+    IReadOnlyList<AuditItemDto> Items,
+    string TransportScopeLabel = "Escopo 3 • Cat. 4 (Frete Contratado)",
+    string DisposalScopeLabel = "Escopo 3 • Cat. 5 (Resíduos no CD)",
+    DockCheckinDto? LatestDockCheckin = null
+);
+
+public sealed record DockCheckinRequest(
+    string PhysicalStatus,
+    decimal ScaleWeightKg,
+    decimal MeasuredTempC,
+    string SanitaryCondition,
+    string? ReturnNfeAccessKey = null,
+    string? VehiclePlate = null,
+    string? RomaneioNumber = null,
+    string? InspectorName = null,
+    string? Notes = null
+);
+
+public sealed record DockCheckinDto(
+    Guid Id,
+    Guid AuditId,
+    Guid BlockAuditId,
+    string? ReturnNfeAccessKey,
+    string PhysicalStatus,
+    decimal ScaleWeightKg,
+    decimal MeasuredTempC,
+    string SanitaryCondition,
+    string? VehiclePlate,
+    string? RomaneioNumber,
+    string InspectorName,
+    string? Notes,
+    DateTimeOffset CheckedInAtUtc
+);
+
+public sealed record DockCheckinResponse(
+    DockCheckinDto Checkin,
+    FiscalLineageBlockDto UpdatedBlock,
+    ShelfLifeClockDto ShelfLifeClock
 );
 
 public sealed record AuditItemDto(
@@ -176,7 +216,10 @@ public sealed record AuditItemDto(
     decimal DeadFreightCo2eKg,
     decimal DisposalCo2eKg,
     decimal TotalCo2eKg,
-    string DisposalDestination
+    string DisposalDestination,
+    decimal? CumulativeReturnedQuantity = null,
+    decimal? CumulativeReturnedWeightKg = null,
+    IReadOnlyList<long>? SiblingReturnNfeNumbers = null
 );
 
 // --- Matriz de Devoluções (Regras R01 a R12) ---

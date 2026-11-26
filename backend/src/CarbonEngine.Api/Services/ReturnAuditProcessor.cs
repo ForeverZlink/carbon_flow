@@ -38,9 +38,14 @@ public class ReturnAuditProcessor(
             .Where(c => blockKeys.Contains(c.AccessKey))
             .ToListAsync(ct);
 
-        // Separa notas de saída (venda) e notas de devolução (finNFe == 4) em ordem cronológica
+        // Separa notas de saída (venda) e notas de devolução (finNFe == 4) em ordem cronológica determinística
         var saleNotes = blockNfes.Where(n => n.FinNFe != 4).ToList();
-        var returnNotes = blockNfes.Where(n => n.FinNFe == 4).OrderBy(n => n.DhEmi).ToList();
+        var blockSaleKeysSet = saleNotes.Select(s => s.AccessKey).ToHashSet(StringComparer.Ordinal);
+        var returnNotes = blockNfes
+            .Where(n => n.FinNFe == 4)
+            .OrderBy(n => n.DhEmi)
+            .ThenBy(n => n.AccessKey, StringComparer.Ordinal)
+            .ToList();
 
         // Se o bloco só tem venda/CT-e (sem devolução ainda), apenas marca o bloco como concluído
         if (returnNotes.Count == 0)
@@ -96,41 +101,100 @@ public class ReturnAuditProcessor(
         {
             var returnAudit = blockAudits.First(a => a.AccessKey == returnNote.AccessKey);
 
-            // Acha a venda original referenciada pela devolução (dentro do bloco ou já no banco)
-            var originalSale = saleNotes.FirstOrDefault(s => returnNote.ChavesNFeReferenciadas.Contains(s.AccessKey))
-                ?? await dbContext.Set<Nfe55Entity>()
+            // Coleta todas as chaves de NF-e referenciadas (tanto no cabeçalho <NFref> quanto por item em <DFeReferenciado><chaveAcesso>)
+            var allReferencedSaleKeys = returnNote.ChavesNFeReferenciadas
+                .Concat(returnNote.Itens
+                    .Where(i => !string.IsNullOrWhiteSpace(i.RefNfeKey))
+                    .Select(i => i.RefNfeKey!.Trim()))
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var matchedSalesInBlock = saleNotes
+                .Where(s => allReferencedSaleKeys.Contains(s.AccessKey))
+                .ToList();
+
+            var missingSaleKeys = allReferencedSaleKeys
+                .Where(k => matchedSalesInBlock.All(s => s.AccessKey != k))
+                .ToList();
+
+            var extraSalesFromDb = missingSaleKeys.Count == 0
+                ? []
+                : await dbContext.Set<Nfe55Entity>()
                     .Include(n => n.Itens)
                     .Include(n => n.Volumes)
-                    .FirstOrDefaultAsync(n => returnNote.ChavesNFeReferenciadas.Contains(n.AccessKey) && n.FinNFe != 4, ct);
+                    .Where(n => missingSaleKeys.Contains(n.AccessKey) && n.FinNFe != 4)
+                    .ToListAsync(ct);
+
+            // Se este bloco já possui NF-e(s) de venda próprias e a devolução consolida itens de múltiplas vendas via <DFeReferenciado>,
+            // descobre quais outras vendas referenciadas possuem seus PRÓPRIOS blocos ativos para não duplicar itens de outra venda neste bloco.
+            var otherActiveBlockSaleKeys = blockSaleKeysSet.Count == 0 || missingSaleKeys.Count == 0
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : (await dbContext.Set<AuditEntity>()
+                    .AsNoTracking()
+                    .Where(a => a.Active && a.IdGuidBlockAudit != blockAuditId && missingSaleKeys.Contains(a.AccessKey))
+                    .Select(a => a.AccessKey)
+                    .ToListAsync(ct))
+                    .ToHashSet(StringComparer.Ordinal);
+
+            var allMatchedSales = matchedSalesInBlock
+                .Concat(extraSalesFromDb.Where(s => !otherActiveBlockSaleKeys.Contains(s.AccessKey)))
+                .GroupBy(s => s.AccessKey)
+                .Select(g => g.First())
+                .ToList();
+
+            var originalSale = allMatchedSales.FirstOrDefault();
 
             // Prioriza a rota do CT-e vinculado à venda/devolução; se não houver, usa os municípios da NF-e
             var linkedCte = blockCtes.FirstOrDefault(c =>
                 c.ChavesNFe.Contains(returnNote.AccessKey) ||
-                (originalSale is not null && c.ChavesNFe.Contains(originalSale.AccessKey)));
+                allMatchedSales.Any(s => c.ChavesNFe.Contains(s.AccessKey)));
 
             var originMun = linkedCte?.CMunIni ?? originalSale?.Emit.CMun ?? returnNote.Dest?.CMun;
             var destMun = linkedCte?.CMunFim ?? originalSale?.Dest?.CMun ?? returnNote.Emit.CMun;
             var (originEndpoint, destEndpoint) = ResolveEndpoints(linkedCte, originalSale, returnNote);
             var distanceKm = await routeDistanceService.CalculateDistanceKmAsync(originEndpoint, destEndpoint, ct);
 
-            // Busca devoluções anteriores no banco (de outros blocos) + acumula com o que já rodou neste bloco
-            var saleItemIds = originalSale?.Itens.Select(i => i.Id).ToList() ?? [];
-            var previousReturns = saleItemIds.Count == 0
-                ? new Dictionary<Guid, decimal>()
+            // Filtra os itens da nota de devolução que pertencem a este bloco (ignora itens cujo <DFeReferenciado> aponta p/ venda de outro bloco ativo)
+            var scopedReturnInput = ToInput(returnNote, otherActiveBlockSaleKeys, blockSaleKeysSet)!;
+            var currentReturnItemIds = returnNote.Itens.Select(i => i.Id).ToHashSet();
+
+            // Busca APENAS devoluções cronologicamente ANTERIORES de OUTRAS NF-es de devolução (nunca soma a própria nota contra ela mesma se existir em 2 blocos,
+            // nem soma devoluções futuras contra uma devolução parcial anterior legítima, deduplicando por ReturnItemId).
+            var saleItemIds = allMatchedSales.SelectMany(s => s.Itens).Select(i => i.Id).ToList();
+            var previousReturnRows = saleItemIds.Count == 0
+                ? []
                 : await dbContext.Set<AuditItemEntity>()
-                    .Where(ai => ai.Audit.IdGuidBlockAudit != blockAuditId
+                    .AsNoTracking()
+                    .Where(ai => ai.Audit.Active
+                                 && ai.Audit.IdGuidBlockAudit != blockAuditId
                                  && ai.OriginalSaleItemId != null
-                                 && saleItemIds.Contains(ai.OriginalSaleItemId.Value))
-                    .GroupBy(ai => ai.OriginalSaleItemId!.Value)
-                    .Select(g => new { SaleItemId = g.Key, TotalReturnedKg = g.Sum(x => x.ReturnedWeightKg) })
-                    .ToDictionaryAsync(x => x.SaleItemId, x => x.TotalReturnedKg, ct);
+                                 && saleItemIds.Contains(ai.OriginalSaleItemId.Value)
+                                 && !currentReturnItemIds.Contains(ai.ReturnItemId)
+                                 && ai.ReturnItem.Nfe55.AccessKey != returnNote.AccessKey
+                                 && (ai.ReturnItem.Nfe55.DhEmi < returnNote.DhEmi ||
+                                     (ai.ReturnItem.Nfe55.DhEmi == returnNote.DhEmi &&
+                                      string.Compare(ai.ReturnItem.Nfe55.AccessKey, returnNote.AccessKey) < 0)))
+                    .Select(ai => new
+                    {
+                        ai.ReturnItemId,
+                        SaleItemId = ai.OriginalSaleItemId!.Value,
+                        ai.ReturnedWeightKg
+                    })
+                    .ToListAsync(ct);
+
+            var previousReturns = previousReturnRows
+                .GroupBy(x => x.ReturnItemId)
+                .Select(g => g.First())
+                .GroupBy(x => x.SaleItemId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.ReturnedWeightKg));
 
             foreach (var (itemId, weight) in runningReturnedWeights)
                 previousReturns[itemId] = previousReturns.GetValueOrDefault(itemId) + weight;
 
             var analyzedItems = analyzer.Analyze(
-                ToInput(originalSale),
-                ToInput(returnNote)!,
+                ToConsolidatedSaleInput(allMatchedSales),
+                scopedReturnInput,
                 previousReturns,
                 factors,
                 analysisConfig,
@@ -138,6 +202,9 @@ public class ReturnAuditProcessor(
             );
 
             var returnCfopsById = returnNote.Itens.ToDictionary(i => i.Id, i => i.CFOP.ToString());
+            var previousDestinationsByReturnItemId = returnAudit.Items
+                .GroupBy(i => i.ReturnItemId)
+                .ToDictionary(g => g.Key, g => g.First().DisposalDestination);
             dbContext.Set<AuditItemEntity>().RemoveRange(returnAudit.Items);
 
             var isStoreDisposalNoReturn = linkedCte is null && (
@@ -153,6 +220,34 @@ public class ReturnAuditProcessor(
                         runningReturnedWeights.GetValueOrDefault(item.OriginalSaleItemId.Value) + item.ReturnedWeightKg;
 
                 returnCfopsById.TryGetValue(item.ReturnItemId, out var cfop);
+
+                var defaultDest = isStoreDisposalNoReturn
+                    ? DisposalDestination.StoreDisposalNoReturn
+                    : DisposalDestination.Landfill;
+
+                // Preserva triagem manual anterior (Compostagem / Doação / Revenda Rápida) caso o histórico seja reprocessado
+                var resolvedDest = previousDestinationsByReturnItemId.TryGetValue(item.ReturnItemId, out var prevDest) &&
+                                   prevDest is DisposalDestination.Composting or DisposalDestination.FoodBankDonation or DisposalDestination.DiscountRedirection
+                    ? prevDest
+                    : defaultDest;
+
+                var itemFactor = factors
+                    .Where(f => !string.Equals(f.NcmPrefix, "DEFAULT", StringComparison.OrdinalIgnoreCase) &&
+                                item.Ncm.StartsWith(f.NcmPrefix, StringComparison.Ordinal))
+                    .OrderByDescending(f => f.NcmPrefix.Length)
+                    .FirstOrDefault()
+                    ?? factors.FirstOrDefault(f => string.Equals(f.NcmPrefix, "DEFAULT", StringComparison.OrdinalIgnoreCase));
+
+                decimal resolvedDisposalCo2 = resolvedDest switch
+                {
+                    DisposalDestination.FoodBankDonation or DisposalDestination.DiscountRedirection => 0m,
+                    DisposalDestination.Composting => Math.Round(item.ReturnedWeightKg * (itemFactor?.CompostingCo2ePerKg ?? 0.08m), 4),
+                    _ => item.DisposalCo2eKg
+                };
+
+                decimal resolvedDeadFreightCo2 = resolvedDest == DisposalDestination.StoreDisposalNoReturn || isStoreDisposalNoReturn
+                    ? Math.Round(item.DeadFreightCo2eKg * 0.5m, 4)
+                    : item.DeadFreightCo2eKg;
 
                 returnAudit.Items.Add(new AuditItemEntity
                 {
@@ -180,27 +275,20 @@ public class ReturnAuditProcessor(
                     MatchStrategy = item.MatchStrategy,
                     DiscrepancyFlags = item.DiscrepancyFlags,
                     EmbeddedFoodCo2eKg = item.EmbeddedFoodCo2eKg,
-                    // No descarte em loja sem retorno físico, a volta não ocorre, mas a ida (1x) da carga perdida ocorreu (50% do ida+volta)
-                    DeadFreightCo2eKg = isStoreDisposalNoReturn
-                        ? Math.Round(item.DeadFreightCo2eKg * 0.5m, 4)
-                        : item.DeadFreightCo2eKg,
-                    DisposalCo2eKg = item.DisposalCo2eKg,
-                    DisposalDestination = isStoreDisposalNoReturn
-                        ? DisposalDestination.StoreDisposalNoReturn
-                        : DisposalDestination.Landfill
+                    DeadFreightCo2eKg = resolvedDeadFreightCo2,
+                    DisposalCo2eKg = resolvedDisposalCo2,
+                    DisposalDestination = resolvedDest
                 });
             }
 
             returnAudit.OriginMunCode = originMun;
             returnAudit.DestinationMunCode = destMun;
             returnAudit.RouteDistanceKm = distanceKm;
-            returnAudit.TotalReturnedWeightKg = analyzedItems.Sum(x => x.ReturnedWeightKg);
-            returnAudit.TotalFinancialLossBrl = analyzedItems.Sum(x => x.ReturnedTotalValue);
-            returnAudit.TotalEmbeddedFoodCo2eKg = analyzedItems.Sum(x => x.EmbeddedFoodCo2eKg);
-            returnAudit.TotalDeadFreightCo2eKg = isStoreDisposalNoReturn
-                ? Math.Round(analyzedItems.Sum(x => x.DeadFreightCo2eKg) * 0.5m, 4)
-                : analyzedItems.Sum(x => x.DeadFreightCo2eKg);
-            returnAudit.TotalDisposalCo2eKg = analyzedItems.Sum(x => x.DisposalCo2eKg);
+            returnAudit.TotalReturnedWeightKg = returnAudit.Items.Sum(x => x.ReturnedWeightKg);
+            returnAudit.TotalFinancialLossBrl = returnAudit.Items.Sum(x => x.ReturnedTotalValue);
+            returnAudit.TotalEmbeddedFoodCo2eKg = returnAudit.Items.Sum(x => x.EmbeddedFoodCo2eKg);
+            returnAudit.TotalDeadFreightCo2eKg = returnAudit.Items.Sum(x => x.DeadFreightCo2eKg);
+            returnAudit.TotalDisposalCo2eKg = returnAudit.Items.Sum(x => x.DisposalCo2eKg);
             // GHG Protocol: TotalCo2eKg operacional soma apenas Frete + Descarte (sem dupla contagem com Cat. 1 Produção Embutida)
             returnAudit.TotalCo2eKg = returnAudit.TotalDeadFreightCo2eKg
                                     + returnAudit.TotalDisposalCo2eKg;
@@ -216,21 +304,87 @@ public class ReturnAuditProcessor(
         await dbContext.SaveChangesAsync(ct);
     }
 
-    private static FiscalNoteInput? ToInput(Nfe55Entity? note)
+    private static FiscalNoteInput? ToConsolidatedSaleInput(IReadOnlyList<Nfe55Entity> sales)
+    {
+        if (sales.Count == 0) return null;
+        if (sales.Count == 1) return ToInput(sales[0]);
+
+        var primary = sales[0];
+        var totalNetWeight = sales
+            .SelectMany(s => s.Volumes)
+            .Where(v => v.PesoL.HasValue)
+            .Sum(v => v.PesoL!.Value);
+
+        var allItems = sales
+            .SelectMany(s => s.Itens.Select(i => new FiscalItemInput(
+                i.Id, i.CProd, i.NCM, i.CEAN, i.XProd, i.UCom, i.QCom, i.VProd,
+                i.VDesc, i.VFrete, i.VSeg, i.VOutro, i.VIpi, i.VIcmsSt,
+                NItem: i.NItem,
+                RefNfeKey: i.RefNfeKey,
+                RefNfeItem: i.RefNfeItem,
+                SaleAccessKey: s.AccessKey
+            )))
+            .ToList();
+
+        return new FiscalNoteInput(
+            primary.Id,
+            primary.AccessKey,
+            totalNetWeight > 0 ? totalNetWeight : null,
+            allItems,
+            EmitCnpj: primary.Emit?.CnpjCpf,
+            DestCnpj: primary.Dest?.CnpjCpf
+        );
+    }
+
+    private static FiscalNoteInput? ToInput(
+        Nfe55Entity? note,
+        IReadOnlySet<string>? excludedRefSaleKeys = null,
+        IReadOnlySet<string>? blockSaleKeys = null)
     {
         if (note is null) return null;
+
+        var filteredItems = note.Itens
+            .Where(i =>
+            {
+                if (excludedRefSaleKeys is null || excludedRefSaleKeys.Count == 0)
+                    return true;
+                if (string.IsNullOrWhiteSpace(i.RefNfeKey))
+                    return true;
+
+                var cleanRef = i.RefNfeKey.Trim();
+                if (blockSaleKeys is not null && blockSaleKeys.Contains(cleanRef))
+                    return true;
+
+                return !excludedRefSaleKeys.Contains(cleanRef);
+            })
+            .ToList();
 
         var totalNetWeight = note.Volumes
             .Where(v => v.PesoL.HasValue)
             .Sum(v => v.PesoL!.Value);
 
+        // Se apenas uma fração dos itens pertence a este bloco, ajusta proporcionalmente o peso líquido total da nota caso exista
+        decimal? scopedTotalNetWeight = totalNetWeight > 0 ? totalNetWeight : null;
+        if (scopedTotalNetWeight.HasValue && filteredItems.Count < note.Itens.Count)
+        {
+            var fullVal = note.Itens.Sum(x => x.VProd);
+            var scopedVal = filteredItems.Sum(x => x.VProd);
+            scopedTotalNetWeight = fullVal > 0m
+                ? Math.Round(scopedTotalNetWeight.Value * (scopedVal / fullVal), 4)
+                : null;
+        }
+
         return new FiscalNoteInput(
             note.Id,
             note.AccessKey,
-            totalNetWeight > 0 ? totalNetWeight : null,
-            note.Itens.Select(i => new FiscalItemInput(
+            scopedTotalNetWeight,
+            filteredItems.Select(i => new FiscalItemInput(
                 i.Id, i.CProd, i.NCM, i.CEAN, i.XProd, i.UCom, i.QCom, i.VProd,
-                i.VDesc, i.VFrete, i.VSeg, i.VOutro, i.VIpi, i.VIcmsSt
+                i.VDesc, i.VFrete, i.VSeg, i.VOutro, i.VIpi, i.VIcmsSt,
+                NItem: i.NItem,
+                RefNfeKey: i.RefNfeKey,
+                RefNfeItem: i.RefNfeItem,
+                SaleAccessKey: note.AccessKey
             )).ToList(),
             EmitCnpj: note.Emit?.CnpjCpf,
             DestCnpj: note.Dest?.CnpjCpf

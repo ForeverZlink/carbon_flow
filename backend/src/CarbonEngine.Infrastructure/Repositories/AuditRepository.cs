@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using CarbonEngine.Core;
 using CarbonEngine.Infrastructure.Entities;
 using CarbonEngine.Infrastructure.Persistence;
@@ -225,7 +225,13 @@ public sealed class AuditRepository(
 
     private static List<string> GetReferencedKeys(FiscalDocumentEntity doc) => doc switch
     {
-        Nfe55Entity nfe => nfe.ChavesNFeReferenciadas ?? [],
+        Nfe55Entity nfe => (nfe.ChavesNFeReferenciadas ?? [])
+            .Concat(nfe.Itens
+                .Where(i => !string.IsNullOrWhiteSpace(i.RefNfeKey))
+                .Select(i => i.RefNfeKey!.Trim()))
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Distinct(StringComparer.Ordinal)
+            .ToList(),
         Cte57Entity cte => cte.ChavesNFe ?? [],
         _ => []
     };

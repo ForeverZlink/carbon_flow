@@ -1,3 +1,4 @@
+using CarbonEngine.Api.Services;
 using CarbonEngine.Infrastructure.Entities;
 using CarbonEngine.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -55,7 +56,9 @@ public static class DatabaseBootstrapExtensions
                     ADD COLUMN IF NOT EXISTS v_seg numeric(15,2) NOT NULL DEFAULT 0,
                     ADD COLUMN IF NOT EXISTS v_outro numeric(15,2) NOT NULL DEFAULT 0,
                     ADD COLUMN IF NOT EXISTS v_ipi numeric(15,2) NOT NULL DEFAULT 0,
-                    ADD COLUMN IF NOT EXISTS v_icms_st numeric(15,2) NOT NULL DEFAULT 0;
+                    ADD COLUMN IF NOT EXISTS v_icms_st numeric(15,2) NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS ref_nfe_key varchar(44) NULL,
+                    ADD COLUMN IF NOT EXISTS ref_nfe_item integer NULL;
 
                 CREATE TABLE IF NOT EXISTS dock_checkins (
                     id uuid PRIMARY KEY,
@@ -100,6 +103,65 @@ public static class DatabaseBootstrapExtensions
                 db.SecondaryReceivers.AddRange(GetInitialReceivers());
                 await db.SaveChangesAsync();
                 logger.LogInformation("Seed inicial de secondary_receivers aplicado (SP, RJ, PR, MG).");
+            }
+
+            // Migração automática de recálculo quando o motor de normalização e soma cumulativa entre blocos avança de versão,
+            // reparando imediatamente notas já importadas no banco (ex: #260650 e #18056) em ordem cronológica sem exigir clique manual!
+            const string CurrentAuditFormulaVersion = "v2.3-cumulative-fix";
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE system_settings
+                    ADD COLUMN IF NOT EXISTS audit_formula_version varchar(40) NULL;
+                """);
+
+            var appliedVersion = await db.Database
+                .SqlQueryRaw<string>("SELECT COALESCE(audit_formula_version, '') AS \"Value\" FROM system_settings WHERE key = 'DEFAULT' LIMIT 1")
+                .FirstOrDefaultAsync();
+
+            if (!string.Equals(appliedVersion, CurrentAuditFormulaVersion, StringComparison.Ordinal))
+            {
+                var activeAuditRows = await db.AuditEntities
+                    .AsNoTracking()
+                    .Where(a => a.Active)
+                    .Select(a => new { a.IdGuidBlockAudit, a.AccessKey, a.DateInserted })
+                    .ToListAsync();
+
+                var returnKeys = activeAuditRows.Select(x => x.AccessKey).Distinct().ToList();
+                var returnDhEmiByKey = returnKeys.Count == 0
+                    ? new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal)
+                    : await db.Nfes55
+                        .AsNoTracking()
+                        .Where(n => returnKeys.Contains(n.AccessKey) && n.FinNFe == 4)
+                        .GroupBy(n => n.AccessKey)
+                        .Select(g => new { AccessKey = g.Key, DhEmi = g.Min(x => x.DhEmi) })
+                        .ToDictionaryAsync(x => x.AccessKey, x => x.DhEmi, StringComparer.Ordinal);
+
+                var activeBlockIds = activeAuditRows
+                    .GroupBy(a => a.IdGuidBlockAudit)
+                    .OrderBy(g => g
+                        .Where(x => returnDhEmiByKey.ContainsKey(x.AccessKey))
+                        .Select(x => returnDhEmiByKey[x.AccessKey])
+                        .DefaultIfEmpty(DateTimeOffset.MaxValue)
+                        .Min())
+                    .ThenBy(g => g.Min(x => x.DateInserted))
+                    .Select(g => g.Key)
+                    .ToList();
+
+                if (activeBlockIds.Count > 0)
+                {
+                    var processor = scope.ServiceProvider.GetRequiredService<ReturnAuditProcessor>();
+                    foreach (var blockId in activeBlockIds)
+                    {
+                        await processor.ProcessBlockAsync(blockId);
+                    }
+                    logger.LogInformation(
+                        "Recálculo automático de migração ({Version}) concluído para {Count} bloco(s) existentes.",
+                        CurrentAuditFormulaVersion,
+                        activeBlockIds.Count);
+                }
+
+                await db.Database.ExecuteSqlRawAsync(
+                    "UPDATE system_settings SET audit_formula_version = {0} WHERE key = 'DEFAULT'",
+                    CurrentAuditFormulaVersion);
             }
         }
         catch (Exception ex)

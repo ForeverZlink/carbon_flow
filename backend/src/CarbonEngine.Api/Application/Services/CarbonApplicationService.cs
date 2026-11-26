@@ -24,6 +24,8 @@ public interface ICarbonApplicationService
     Task<PaginatedReturnsMatrixResponse> GetReturnsMatrixAsync(ReturnAuditFilterQuery query, CancellationToken ct = default);
     Task<ReturnAuditInspectionDto?> GetReturnInspectionByIdAsync(Guid returnNfeId, CancellationToken ct = default);
     Task<FiscalLineageBlockDto> UpdateAuditItemDestinationAsync(Guid auditItemId, UpdateAuditItemDestinationRequest request, CancellationToken ct = default);
+    Task<DockCheckinResponse> RegisterDockCheckinAsync(Guid auditId, DockCheckinRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<DockCheckinDto>> GetDockCheckinsAsync(CancellationToken ct = default);
     Task<NfeSaidaByKeyResponse?> GetNfeSaidaByKeyAsync(string accessKey44, CancellationToken ct = default);
     Task<(DockRefusalCreatedResponse? Response, RequestValidationResult Validation)> RegisterDockRefusalAsync(CreateDockRefusalRequest request, CancellationToken ct = default);
     Task<IsochroneMapResponse> GetIsochroneMapAsync(double lat, double lon, string? ncm, decimal tempAtualC, decimal horasDecorridas, CancellationToken ct = default);
@@ -164,11 +166,12 @@ public sealed partial class CarbonApplicationService(
             })
             .FirstOrDefaultAsync(ct);
 
-        var itemsSummary = await dbContext.AuditItems
+        var rawItemsSummary = await dbContext.AuditItems
             .AsNoTracking()
             .Where(i => i.Audit.Active)
             .Select(i => new
             {
+                i.ReturnItemId,
                 i.SoldWeightKg,
                 i.ReturnedWeightKg,
                 i.ReturnedTotalValue,
@@ -177,6 +180,12 @@ public sealed partial class CarbonApplicationService(
                 i.PhysicalLossPercent
             })
             .ToListAsync(ct);
+
+        // Deduplica por ReturnItemId para impedir contagem dupla quando uma mesma NF-e de devolução referencia múltiplas vendas em blocos distintos
+        var itemsSummary = rawItemsSummary
+            .GroupBy(i => i.ReturnItemId)
+            .Select(g => g.First())
+            .ToList();
 
         var totalNfeCount = await dbContext.Nfes55.AsNoTracking().CountAsync(ct);
         var totalCteCount = await dbContext.Ctes57.AsNoTracking().CountAsync(ct);
@@ -417,6 +426,59 @@ public sealed partial class CarbonApplicationService(
             .GroupBy(x => x.ItemId)
             .ToDictionary(g => g.Key, g => g.First().NNF);
 
+        var distinctBlockIds = activeAudits.Select(a => a.IdGuidBlockAudit).Distinct().ToList();
+        var latestCheckinsByBlock = (await dbContext.DockCheckins
+            .AsNoTracking()
+            .Where(d => distinctBlockIds.Contains(d.BlockAuditId))
+            .OrderByDescending(d => d.CheckedInAtUtc)
+            .ToListAsync(ct))
+            .GroupBy(d => d.BlockAuditId)
+            .ToDictionary(g => g.Key, g => MapDockCheckinDto(g.First()));
+
+        // Busca global (entre todos os blocos ativos) do acumulado por OriginalSaleItemId, deduplicado por ReturnItemId,
+        // para expor transparência completa quando 2+ NF-es de devolução (mesmo em lotes/uploads diferentes) somam contra a mesma venda!
+        var relevantSaleItemIds = activeAudits
+            .SelectMany(a => a.Items)
+            .Where(i => i.OriginalSaleItemId.HasValue)
+            .Select(i => i.OriginalSaleItemId!.Value)
+            .Distinct()
+            .ToList();
+
+        var globalReturnRowsForSales = relevantSaleItemIds.Count == 0
+            ? []
+            : await dbContext.AuditItems
+                .AsNoTracking()
+                .Where(ai => ai.Audit.Active
+                             && ai.OriginalSaleItemId != null
+                             && relevantSaleItemIds.Contains(ai.OriginalSaleItemId.Value))
+                .Select(ai => new
+                {
+                    ai.ReturnItemId,
+                    SaleItemId = ai.OriginalSaleItemId!.Value,
+                    ai.ReturnedQuantity,
+                    ai.ReturnedWeightKg,
+                    ReturnNNF = ai.ReturnItem.Nfe55.NNF,
+                    ReturnDhEmi = ai.ReturnItem.Nfe55.DhEmi
+                })
+                .ToListAsync(ct);
+
+        var globalCumulativeBySaleItem = globalReturnRowsForSales
+            .GroupBy(x => x.ReturnItemId)
+            .Select(g => g.First())
+            .GroupBy(x => x.SaleItemId)
+            .ToDictionary(
+                g => g.Key,
+                g => (
+                    TotalQty: g.Sum(x => x.ReturnedQuantity),
+                    TotalWeightKg: g.Sum(x => x.ReturnedWeightKg),
+                    SiblingNfes: (IReadOnlyList<long>)g
+                        .OrderBy(x => x.ReturnDhEmi)
+                        .Select(x => x.ReturnNNF)
+                        .Where(n => n > 0)
+                        .Distinct()
+                        .ToList()
+                ));
+
         var blocks = new List<FiscalLineageBlockDto>();
 
         foreach (var blockGroup in activeAudits.GroupBy(a => a.IdGuidBlockAudit))
@@ -516,38 +578,52 @@ public sealed partial class CarbonApplicationService(
 
             var allBlockAuditItems = blockAuditRows
                 .SelectMany(a => a.Items)
+                .GroupBy(i => i.ReturnItemId)
+                .Select(g => g.First())
                 .OrderBy(i => i.CreatedAtUtc)
-                .Select(i => new AuditItemDto(
-                    Id: i.Id,
-                    AuditId: i.AuditId,
-                    OriginalSaleItemId: i.OriginalSaleItemId,
-                    ReturnItemId: i.ReturnItemId,
-                    ReturnNfeNumber: returnItemToNfeNumber.GetValueOrDefault(i.ReturnItemId, returnNfes.FirstOrDefault()?.NNF ?? 0),
-                    Ncm: i.Ncm,
-                    Cfop: i.CFOP,
-                    ProductDescription: i.ProductDescription,
-                    EmissionCategoryName: i.EmissionCategoryName,
-                    RequiresRefrigeration: i.RequiresRefrigeration,
-                    SoldQuantity: i.SoldQuantity,
-                    SoldUnit: i.SoldUnit,
-                    ReturnedQuantity: i.ReturnedQuantity,
-                    ReturnedUnit: i.ReturnedUnit,
-                    SoldWeightKg: i.SoldWeightKg,
-                    ReturnedWeightKg: i.ReturnedWeightKg,
-                    PhysicalLossPercent: i.PhysicalLossPercent,
-                    SoldUnitPrice: i.SoldUnitPrice,
-                    ReturnedUnitPrice: i.ReturnedUnitPrice,
-                    UnitPriceDifference: i.UnitPriceDifference,
-                    SoldTotalValue: i.SoldTotalValue,
-                    ReturnedTotalValue: i.ReturnedTotalValue,
-                    MatchStrategy: FormatMatchStrategy(i.MatchStrategy),
-                    DiscrepancyFlags: FormatDiscrepancyFlags(i.DiscrepancyFlags),
-                    EmbeddedFoodCo2eKg: i.EmbeddedFoodCo2eKg,
-                    DeadFreightCo2eKg: i.DeadFreightCo2eKg,
-                    DisposalCo2eKg: i.DisposalCo2eKg,
-                    TotalCo2eKg: i.TotalCo2eKg,
-                    DisposalDestination: FormatDisposalDestination(i.DisposalDestination)
-                ))
+                .Select(i =>
+                {
+                    (decimal TotalQty, decimal TotalWeightKg, IReadOnlyList<long> SiblingNfes) glob = default;
+                    var hasGlobal = i.OriginalSaleItemId.HasValue &&
+                                    globalCumulativeBySaleItem.TryGetValue(i.OriginalSaleItemId.Value, out glob);
+                    var resolvedNnf = returnItemToNfeNumber.GetValueOrDefault(i.ReturnItemId, returnNfes.FirstOrDefault()?.NNF ?? 0);
+                    return new AuditItemDto(
+                        Id: i.Id,
+                        AuditId: i.AuditId,
+                        OriginalSaleItemId: i.OriginalSaleItemId,
+                        ReturnItemId: i.ReturnItemId,
+                        ReturnNfeNumber: resolvedNnf,
+                        Ncm: i.Ncm,
+                        Cfop: i.CFOP,
+                        ProductDescription: i.ProductDescription,
+                        EmissionCategoryName: i.EmissionCategoryName,
+                        RequiresRefrigeration: i.RequiresRefrigeration,
+                        SoldQuantity: i.SoldQuantity,
+                        SoldUnit: i.SoldUnit,
+                        ReturnedQuantity: i.ReturnedQuantity,
+                        ReturnedUnit: i.ReturnedUnit,
+                        SoldWeightKg: i.SoldWeightKg,
+                        ReturnedWeightKg: i.ReturnedWeightKg,
+                        PhysicalLossPercent: i.PhysicalLossPercent,
+                        SoldUnitPrice: i.SoldUnitPrice,
+                        ReturnedUnitPrice: i.ReturnedUnitPrice,
+                        UnitPriceDifference: i.UnitPriceDifference,
+                        SoldTotalValue: i.SoldTotalValue,
+                        ReturnedTotalValue: i.ReturnedTotalValue,
+                        MatchStrategy: FormatMatchStrategy(i.MatchStrategy),
+                        DiscrepancyFlags: FormatDiscrepancyFlags(i.DiscrepancyFlags),
+                        EmbeddedFoodCo2eKg: i.EmbeddedFoodCo2eKg,
+                        DeadFreightCo2eKg: i.DeadFreightCo2eKg,
+                        DisposalCo2eKg: i.DisposalCo2eKg,
+                        TotalCo2eKg: i.TotalCo2eKg,
+                        DisposalDestination: FormatDisposalDestination(i.DisposalDestination),
+                        CumulativeReturnedQuantity: hasGlobal ? glob.TotalQty : i.ReturnedQuantity,
+                        CumulativeReturnedWeightKg: hasGlobal ? glob.TotalWeightKg : i.ReturnedWeightKg,
+                        SiblingReturnNfeNumbers: hasGlobal && glob.SiblingNfes.Count > 0
+                            ? glob.SiblingNfes
+                            : (resolvedNnf > 0 ? [resolvedNnf] : [])
+                    );
+                })
                 .ToList();
 
             decimal totalReturnedWeightKg = allBlockAuditItems.Count > 0
@@ -566,7 +642,8 @@ public sealed partial class CarbonApplicationService(
                 ? allBlockAuditItems.Sum(x => x.DisposalCo2eKg)
                 : blockAuditRows.Sum(a => a.TotalDisposalCo2eKg);
 
-            decimal totalCo2eKg = totalEmbeddedCo2eKg + totalDeadFreightCo2eKg + totalDisposalCo2eKg;
+            // GHG Protocol: TotalCo2eKg operacional soma apenas Frete + Descarte (sem dupla contagem com Cat. 1 Produção Embutida)
+            decimal totalCo2eKg = totalDeadFreightCo2eKg + totalDisposalCo2eKg;
 
             decimal totalFreightPrestBrl = freightCtes.Sum(c => c.VTPrest);
             decimal totalItemsLossBrl = allBlockAuditItems.Count > 0
@@ -575,20 +652,41 @@ public sealed partial class CarbonApplicationService(
 
             decimal totalFinancialLossBrl = totalItemsLossBrl + totalFreightPrestBrl;
 
-            decimal unbackedValueBrl = allBlockAuditItems
-                .Where(i => i.UnitPriceDifference > 0.01m || i.ReturnedWeightKg > i.SoldWeightKg || !i.DiscrepancyFlags.Contains("None"))
-                .Sum(i => i.UnitPriceDifference > 0.01m
-                    ? Math.Round(i.ReturnedWeightKg * i.UnitPriceDifference, 2)
-                    : i.ReturnedTotalValue);
+            latestCheckinsByBlock.TryGetValue(blockId, out var latestCheckin);
+
+            var cumulativeBySaleItem = allBlockAuditItems
+                .Where(x => x.OriginalSaleItemId.HasValue)
+                .GroupBy(x => x.OriginalSaleItemId!.Value)
+                .ToDictionary(
+                    g => g.Key,
+                    g => globalCumulativeBySaleItem.TryGetValue(g.Key, out var glob)
+                        ? glob.TotalWeightKg
+                        : g.Sum(x => x.ReturnedWeightKg));
+
+            decimal unbackedValueBrl = latestCheckin?.PhysicalStatus == "NO_PHYSICAL_ENTRY"
+                ? totalItemsLossBrl
+                : allBlockAuditItems
+                    .Where(i => i.UnitPriceDifference > 0.01m ||
+                                (i.OriginalSaleItemId.HasValue && cumulativeBySaleItem.GetValueOrDefault(i.OriginalSaleItemId.Value) > i.SoldWeightKg * 1.005m) ||
+                                i.ReturnedWeightKg > i.SoldWeightKg * 1.005m ||
+                                i.DiscrepancyFlags.Any(f => f is "QuantityExceeded" or "UnitPriceDivergence" or "OrphanItem" or "BranchDifferent"))
+                    .Sum(i => ComputeItemUnbackedValueBrl(i, cumulativeBySaleItem));
 
             var blockFailures = returnNfes
-                .SelectMany(r => EvaluateReturnFailures(r, parentSaleNfe, allBlockAuditItems, freightCtes, returnNfes))
+                .SelectMany(r => EvaluateReturnFailures(r, parentSaleNfe, allBlockAuditItems, freightCtes, returnNfes, cumulativeBySaleItem, latestCheckin))
                 .ToList();
 
             int integrityScore = CalculateIntegrityScore(blockFailures);
 
             string destCity = parentSaleNfe.Dest?.XMun ?? returnNfes.FirstOrDefault()?.Emit.XMun ?? "Destino";
             string tituloBloco = $"NF Saída #{parentSaleNfe.NNF} • {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(destCity.ToLowerInvariant())} ({returnNfes.Count} devoluções + {freightCtes.Count} CT-e)";
+
+            var (transportScopeLabel, disposalScopeLabel) = ResolveGhgScopeLabels(
+                parentSaleNfe,
+                returnNfes,
+                freightCtes,
+                allBlockAuditItems,
+                latestCheckin);
 
             var auditDocDto = new AuditDocumentDto(
                 Id: primaryAudit.Id,
@@ -608,7 +706,10 @@ public sealed partial class CarbonApplicationService(
                 LossReasonSummary: primaryAudit.LossReasonSummary ?? InferLossReasonSummary(parentSaleNfe, returnNfes),
                 IntegrityScore: integrityScore,
                 UnbackedReturnValueBrl: Math.Round(unbackedValueBrl, 2),
-                Items: allBlockAuditItems
+                Items: allBlockAuditItems,
+                TransportScopeLabel: transportScopeLabel,
+                DisposalScopeLabel: disposalScopeLabel,
+                LatestDockCheckin: latestCheckin
             );
 
             blocks.Add(new FiscalLineageBlockDto(
@@ -709,17 +810,32 @@ public sealed partial class CarbonApplicationService(
                 i.EmbeddedFoodCo2eKg,
                 i.DeadFreightCo2eKg,
                 i.DisposalCo2eKg,
-                i.EmbeddedFoodCo2eKg + i.DeadFreightCo2eKg + i.DisposalCo2eKg,
-                FormatDisposalDestination(i.DisposalDestination)
+                i.DeadFreightCo2eKg + i.DisposalCo2eKg,
+                FormatDisposalDestination(i.DisposalDestination),
+                null,
+                null,
+                null
             ))
             .ToListAsync(ct);
 
-        var auditItemsByReturnItemId = auditItems
-            .GroupBy(x => x.ReturnItemId)
-            .ToDictionary(g => g.Key, g => g.First());
+        var checkinsByReturnKey = (await dbContext.DockCheckins
+            .AsNoTracking()
+            .Where(d => d.ReturnNfeAccessKey != null && allReturnKeys.Contains(d.ReturnNfeAccessKey))
+            .OrderByDescending(d => d.CheckedInAtUtc)
+            .ToListAsync(ct))
+            .GroupBy(d => d.ReturnNfeAccessKey!)
+            .ToDictionary(g => g.Key, g => MapDockCheckinDto(g.First()));
 
-        // Soma acumulada por OriginalSaleItemId para avaliar R04 (QTD_DEVOLVIDA_EXCEDE_VENDIDA)
-        var cumulativeReturnedBySaleItemId = auditItems
+        // Deduplica por ReturnItemId antes de somar acumulado por OriginalSaleItemId para avaliar R04 sem dupla contagem entre blocos
+        var deduplicatedAuditItems = auditItems
+            .GroupBy(x => x.ReturnItemId)
+            .Select(g => g.First())
+            .ToList();
+
+        var auditItemsByReturnItemId = deduplicatedAuditItems
+            .ToDictionary(x => x.ReturnItemId, x => x);
+
+        var cumulativeReturnedBySaleItemId = deduplicatedAuditItems
             .Where(x => x.OriginalSaleItemId.HasValue)
             .GroupBy(x => x.OriginalSaleItemId!.Value)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.ReturnedWeightKg));
@@ -730,6 +846,7 @@ public sealed partial class CarbonApplicationService(
         {
             var refKey = retNfe.ChavesNFeReferenciadas.FirstOrDefault() ?? string.Empty;
             parentSalesByKey.TryGetValue(refKey, out var saleNfe);
+            checkinsByReturnKey.TryGetValue(retNfe.AccessKey, out var retCheckin);
 
             var firstItem = retNfe.Itens.FirstOrDefault();
             var matchedAuditItems = retNfe.Itens
@@ -745,7 +862,8 @@ public sealed partial class CarbonApplicationService(
                 matchedAuditItems,
                 linkedCtes,
                 returnNfes,
-                cumulativeReturnedBySaleItemId);
+                cumulativeReturnedBySaleItemId,
+                retCheckin);
 
             int score = CalculateIntegrityScore(failures);
             string status = ClassifyReturnStatus(score, failures);
@@ -921,9 +1039,9 @@ public sealed partial class CarbonApplicationService(
             .ToListAsync(ct);
 
         var itemIds = retNfe.Itens.Select(i => i.Id).ToList();
-        var auditItems = await dbContext.AuditItems
+        var auditItems = (await dbContext.AuditItems
             .AsNoTracking()
-            .Where(ai => itemIds.Contains(ai.ReturnItemId))
+            .Where(ai => ai.Audit.Active && itemIds.Contains(ai.ReturnItemId))
             .Select(i => new AuditItemDto(
                 i.Id,
                 i.AuditId,
@@ -952,12 +1070,56 @@ public sealed partial class CarbonApplicationService(
                 i.EmbeddedFoodCo2eKg,
                 i.DeadFreightCo2eKg,
                 i.DisposalCo2eKg,
-                i.EmbeddedFoodCo2eKg + i.DeadFreightCo2eKg + i.DisposalCo2eKg,
-                FormatDisposalDestination(i.DisposalDestination)
+                i.DeadFreightCo2eKg + i.DisposalCo2eKg,
+                FormatDisposalDestination(i.DisposalDestination),
+                null,
+                null,
+                null
             ))
-            .ToListAsync(ct);
+            .ToListAsync(ct))
+            .GroupBy(x => x.ReturnItemId)
+            .Select(g => g.First())
+            .ToList();
 
-        var failures = EvaluateReturnFailures(retNfe, saleNfe, auditItems, linkedCtes, [retNfe]);
+        var siblingReturnNfes = string.IsNullOrWhiteSpace(refKey)
+            ? [retNfe]
+            : (await dbContext.Nfes55
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(n => n.Volumes)
+                .Include(n => n.Itens)
+                .Where(n => n.FinNFe == 4 && n.ChavesNFeReferenciadas.Contains(refKey))
+                .ToListAsync(ct))
+                .Select(ProjectNfe55Dto)
+                .ToList();
+
+        var saleItemIds = saleNfe?.Itens.Select(i => i.Id).ToList() ?? [];
+        var cumulativeForSale = saleItemIds.Count == 0
+            ? null
+            : (await dbContext.AuditItems
+                .AsNoTracking()
+                .Where(ai => ai.Audit.Active && ai.OriginalSaleItemId != null && saleItemIds.Contains(ai.OriginalSaleItemId.Value))
+                .Select(ai => new { ai.ReturnItemId, SaleItemId = ai.OriginalSaleItemId!.Value, ai.ReturnedWeightKg })
+                .ToListAsync(ct))
+                .GroupBy(x => x.ReturnItemId)
+                .Select(g => g.First())
+                .GroupBy(x => x.SaleItemId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.ReturnedWeightKg));
+
+        var checkinEntity = await dbContext.DockCheckins
+            .AsNoTracking()
+            .Where(d => d.ReturnNfeAccessKey == retNfe.AccessKey)
+            .OrderByDescending(d => d.CheckedInAtUtc)
+            .FirstOrDefaultAsync(ct);
+
+        var failures = EvaluateReturnFailures(
+            retNfe,
+            saleNfe,
+            auditItems,
+            linkedCtes,
+            siblingReturnNfes.Count > 0 ? siblingReturnNfes : [retNfe],
+            cumulativeForSale,
+            checkinEntity is not null ? MapDockCheckinDto(checkinEntity) : null);
         int score = CalculateIntegrityScore(failures);
         string status = ClassifyReturnStatus(score, failures);
 
@@ -984,22 +1146,43 @@ public sealed partial class CarbonApplicationService(
         IReadOnlyList<AuditItemDto> auditItems,
         IReadOnlyList<Cte57ResponseDto> ctes,
         IReadOnlyList<Nfe55ResponseDto> allReturnNfes,
-        IReadOnlyDictionary<Guid, decimal>? cumulativeReturnedBySaleItemId = null)
+        IReadOnlyDictionary<Guid, decimal>? cumulativeReturnedBySaleItemId = null,
+        DockCheckinDto? dockCheckin = null)
     {
         var failures = new List<ReturnAuditFailureDto>();
         string refKey = devNfe.ChavesNFeReferenciadas.FirstOrDefault() ?? string.Empty;
 
-        // R01: REFNFE_AUSENTE_OU_DV_INVALIDO (Crítica — -40 pts)
+        // R01: VALIDAÇÃO ESTRUTURAL E PROTOCOLAR (Módulo 11 + cruzamento UF/AAMM/CNPJ/mod/nNF + cStat 100/150)
         var refKeyValidation = SefazAccessKeyValidator.Validate(refKey);
         if (!refKeyValidation.IsValid)
         {
             failures.Add(new ReturnAuditFailureDto(
                 Regra: "R01 REFNFE_AUSENTE_OU_DV_INVALIDO",
                 Severidade: "CRITICA",
-                Descricao: refKeyValidation.ErrorMessage ?? "Chave <refNFe> ausente ou com dígito verificador Módulo 11 inválido.",
+                Descricao: refKeyValidation.ErrorMessage ?? "Validação estrutural falhou: chave <refNFe> ausente ou com DV Módulo 11 inválido.",
                 Xpath: "/nfeProc/NFe/infNFe/ide/NFref/refNFe",
                 Encontrado: string.IsNullOrWhiteSpace(refKey) ? "Ausente" : SefazAccessKeyValidator.MaskAccessKey(refKey),
-                Esperado: "Chave de 44 dígitos com DV Módulo 11 SEFAZ válido"
+                Esperado: "Chave de 44 dígitos estruturalmente íntegra (Módulo 11 + protocolo)"
+            ));
+        }
+
+        var devKeyStructural = SefazAccessKeyValidator.ValidateStructuralConsistency(
+            devNfe.AccessKey,
+            devNfe.Emit.Uf,
+            devNfe.DhEmi,
+            devNfe.Emit.CnpjCpf,
+            expectedModel: 55,
+            nNF: devNfe.NNF);
+
+        if (!devKeyStructural.IsValid)
+        {
+            failures.Add(new ReturnAuditFailureDto(
+                Regra: "R01 CHAVE_DIVERGE_DO_XML",
+                Severidade: "CRITICA",
+                Descricao: devKeyStructural.ErrorMessage ?? "Os segmentos da chave de 44 dígitos não conferem com UF, AAMM, CNPJ ou nNF internos do XML.",
+                Xpath: "/nfeProc/NFe/infNFe/@Id",
+                Encontrado: SefazAccessKeyValidator.MaskAccessKey(devNfe.AccessKey),
+                Esperado: $"Consistência com UF={devNfe.Emit.Uf}, CNPJ={devNfe.Emit.CnpjCpf}, nNF={devNfe.NNF}"
             ));
         }
 
@@ -1039,8 +1222,12 @@ public sealed partial class CarbonApplicationService(
             ));
         }
 
-        // R04: QTD_DEVOLVIDA_EXCEDE_VENDIDA (Crítica — -40 pts)
-        foreach (var item in auditItems)
+        // R04: QTD_DEVOLVIDA_EXCEDE_VENDIDA (Crítica — -40 pts, respeitando ordem cronológica: só reprova a nota que estourou o saldo!)
+        var devAuditItems = auditItems
+            .Where(i => i.ReturnNfeNumber == 0 || i.ReturnNfeNumber == devNfe.NNF)
+            .ToList();
+
+        foreach (var item in devAuditItems)
         {
             decimal totalReturnedForSaleItem = item.OriginalSaleItemId.HasValue &&
                 cumulativeReturnedBySaleItemId is not null &&
@@ -1048,16 +1235,32 @@ public sealed partial class CarbonApplicationService(
                     ? sumRet
                     : item.ReturnedWeightKg;
 
-            if ((item.SoldWeightKg > 0m && totalReturnedForSaleItem > item.SoldWeightKg * 1.005m) ||
-                item.DiscrepancyFlags.Contains("QuantityExceeded"))
+            bool singleNoteExceeded = item.SoldWeightKg > 0m && item.ReturnedWeightKg > item.SoldWeightKg * 1.005m;
+            bool cumulativeFlaggedOnThisNote = item.DiscrepancyFlags.Contains("QuantityExceeded");
+
+            if (singleNoteExceeded || cumulativeFlaggedOnThisNote)
             {
+                decimal effectiveTotalKg = Math.Max(totalReturnedForSaleItem, item.ReturnedWeightKg);
+                decimal cumulativePct = item.SoldWeightKg > 0m
+                    ? Math.Round((effectiveTotalKg / item.SoldWeightKg) * 100m, 1)
+                    : 100m;
+                int siblingCount = item.SiblingReturnNfeNumbers is { Count: > 1 } sibs
+                    ? sibs.Count
+                    : (!string.IsNullOrEmpty(refKey)
+                        ? Math.Max(1, allReturnNfes.Count(r => r.ChavesNFeReferenciadas.Contains(refKey)))
+                        : 1);
+
                 failures.Add(new ReturnAuditFailureDto(
                     Regra: "R04 QTD_DEVOLVIDA_EXCEDE_VENDIDA",
                     Severidade: "CRITICA",
-                    Descricao: "Soma de ReturnedWeightKg de todos os AuditItems que apontam para o mesmo OriginalSaleItemId excede SoldWeightKg.",
+                    Descricao: !singleNoteExceeded || siblingCount > 1
+                        ? $"Devolução fracionada cumulativa excede o saldo vendido ({cumulativePct:N1}% acumulado contra a mesma venda)."
+                        : "Peso total devolvido nesta nota excede a quantidade faturada na venda original.",
                     Xpath: "/nfeProc/NFe/infNFe/det/prod/qCom",
-                    Encontrado: $"{totalReturnedForSaleItem:N2} KG",
-                    Esperado: $"<= {item.SoldWeightKg:N2} KG"
+                    Encontrado: !singleNoteExceeded || siblingCount > 1
+                        ? $"Acumulado: {effectiveTotalKg:N2} KG ({cumulativePct:N1}%) | Nesta NF: {item.ReturnedWeightKg:N2} KG"
+                        : $"{item.ReturnedWeightKg:N2} KG",
+                    Esperado: $"<= {item.SoldWeightKg:N2} KG (100% da venda)"
                 ));
                 break;
             }
@@ -1087,17 +1290,22 @@ public sealed partial class CarbonApplicationService(
             }
         }
 
-        // R06: PRECO_DIVERGENTE (Alta — -20 pts: UnitPriceDifference > 0.01m)
-        var priceDivItem = auditItems.FirstOrDefault(i => i.UnitPriceDifference > 0.01m || i.DiscrepancyFlags.Contains("UnitPriceDivergence"));
+        // R06: PRECO_DIVERGENTE (Alta — -20 pts: valor unitário líquido proporcional diverge da venda mesmo após rateio de desconto/frete/ST)
+        var priceDivItem = auditItems.FirstOrDefault(i => Math.Abs(i.UnitPriceDifference) > 0.03m || i.DiscrepancyFlags.Contains("UnitPriceDivergence"));
         if (priceDivItem is not null)
         {
+            string unitLabel = string.Equals(priceDivItem.SoldUnit, priceDivItem.ReturnedUnit, StringComparison.OrdinalIgnoreCase) &&
+                               !string.IsNullOrWhiteSpace(priceDivItem.ReturnedUnit)
+                ? priceDivItem.ReturnedUnit
+                : "KG";
+
             failures.Add(new ReturnAuditFailureDto(
                 Regra: "R06 PRECO_DIVERGENTE",
                 Severidade: "ALTA",
-                Descricao: "Valor unitário creditado na devolução excede o valor unitário faturado na venda original.",
+                Descricao: "Valor unitário líquido creditado na devolução diverge do valor líquido proporcional da venda (após considerar vDesc, vFrete, vOutro, IPI e ICMS-ST).",
                 Xpath: "/nfeProc/NFe/infNFe/det/prod/vUnCom",
-                Encontrado: $"R$ {priceDivItem.ReturnedUnitPrice:N2}",
-                Esperado: $"R$ {priceDivItem.SoldUnitPrice:N2}"
+                Encontrado: $"R$ {priceDivItem.ReturnedUnitPrice:N2}/{unitLabel}",
+                Esperado: $"R$ {priceDivItem.SoldUnitPrice:N2}/{unitLabel}"
             ));
         }
 
@@ -1193,21 +1401,39 @@ public sealed partial class CarbonApplicationService(
             ));
         }
 
-        // R12: SEM_EVIDENCIA_LOGISTICA (Baixa — -3 pts: nenhum Cte57Entity cujo array ChavesNFe contenha a chave da devolução)
-        bool hasCteForReturn = ctes.Any(c =>
-            c.ChavesNFe.Contains(devNfe.AccessKey) ||
-            (!string.IsNullOrEmpty(refKey) && c.ChavesNFe.Contains(refKey)));
-
-        if (!hasCteForReturn)
+        // R12: CONCILIAÇÃO LOGÍSTICA E FÍSICA DE DOCA (respeita Frota Própria modFrete 3/4 e Sem Transporte modFrete 9)
+        if (dockCheckin?.PhysicalStatus == "NO_PHYSICAL_ENTRY")
         {
             failures.Add(new ReturnAuditFailureDto(
-                Regra: "R12 SEM_EVIDENCIA_LOGISTICA",
-                Severidade: "BAIXA",
-                Descricao: "Nenhum CT-e Mod. 57 encontrado referenciando a chave de acesso da devolução.",
-                Xpath: "/cteProc/CTe/infCte/infCTeNorm/infDoc/infNFe",
-                Encontrado: "Sem CT-e vinculado",
-                Esperado: "CT-e de retorno referenciando a NF-e"
+                Regra: "R12 SEM_ENTRADA_FISICA_NA_DOCA",
+                Severidade: "CRITICA",
+                Descricao: "Check-in físico de portaria/doca atestou que a mercadoria NÃO deu entrada física no CD (devolução apenas documental sem lastro físico).",
+                Xpath: "/dock_checkins/physical_status",
+                Encontrado: $"Sem Entrada Física ({dockCheckin.InspectorName})",
+                Esperado: "Entrada física conferida em balança ou acordo de descarte em loja"
             ));
+        }
+        else if (dockCheckin is null)
+        {
+            bool hasCteForReturn = ctes.Any(c =>
+                c.ChavesNFe.Contains(devNfe.AccessKey) ||
+                (!string.IsNullOrEmpty(refKey) && c.ChavesNFe.Contains(refKey)));
+
+            int effectiveModFrete = devNfe.ModFrete != 0 ? devNfe.ModFrete : (saleNfe?.ModFrete ?? 0);
+            bool isOwnFleetOrNoReturn = effectiveModFrete is 3 or 4 or 9 ||
+                                        auditItems.Any(i => i.DisposalDestination == "StoreDisposalNoReturn");
+
+            if (!hasCteForReturn && !isOwnFleetOrNoReturn)
+            {
+                failures.Add(new ReturnAuditFailureDto(
+                    Regra: "R12 SEM_EVIDENCIA_LOGISTICA",
+                    Severidade: "BAIXA",
+                    Descricao: "Indício documental: modal de frete terceirizado sem CT-e Mod. 57 vinculado. Requer conciliação com Check-in Físico de Doca/Portaria.",
+                    Xpath: "/nfeProc/NFe/infNFe/transp/modFrete",
+                    Encontrado: $"modFrete={effectiveModFrete} sem CT-e e sem check-in de doca",
+                    Esperado: "CT-e vinculado ou Check-in Físico registrado na portaria"
+                ));
+            }
         }
 
         return failures;
@@ -1275,21 +1501,38 @@ public sealed partial class CarbonApplicationService(
 
         var parentAudit = auditItem.Audit;
 
-        // Descarte na própria loja (devolução simbólica): não há viagem de retorno, então zera o frete morto (CO2e)
-        decimal newDeadFreightCo2eKg = auditItem.DeadFreightCo2eKg;
+        var transportFactor = await dbContext.TransportEmissionFactors
+            .AsNoTracking()
+            .Where(t => t.Code == (auditItem.RequiresRefrigeration ? "REFRIGERATED_TRUCK" : "DRY_TRUCK"))
+            .Select(t => t.Co2ePerTonKm)
+            .FirstOrDefaultAsync(ct);
+        decimal perTonKm = transportFactor > 0m ? transportFactor : (auditItem.RequiresRefrigeration ? 0.21m : 0.13m);
+
+        decimal routeKm = parentAudit.RouteDistanceKm > 0m ? parentAudit.RouteDistanceKm : 98.4m;
+        decimal oneWayOutboundCo2eKg = Math.Round((auditItem.ReturnedWeightKg / 1000m) * routeKm * perTonKm, 4);
+
+        // Contrafactual logístico defensável:
+        // - StoreDisposalNoReturn: não há viagem de volta, mas a ida (1x) da carga perdida ocorreu.
+        // - FoodBankDonation / DiscountRedirection: a volta ao CD é substituída pelo frete curto de desvio até o receptor secundário (1x ida + trecho desvio).
+        // - Landfill / Composting no CD: ida + volta integral (2x).
+        decimal newDeadFreightCo2eKg;
         if (destination == DisposalDestination.StoreDisposalNoReturn)
         {
-            newDeadFreightCo2eKg = 0m;
+            newDeadFreightCo2eKg = oneWayOutboundCo2eKg;
         }
-        else if (auditItem.DisposalDestination == DisposalDestination.StoreDisposalNoReturn && newDeadFreightCo2eKg == 0m && parentAudit.RouteDistanceKm > 0m)
+        else if (destination is DisposalDestination.FoodBankDonation or DisposalDestination.DiscountRedirection)
         {
-            var transportFactor = await dbContext.TransportEmissionFactors
-                .AsNoTracking()
-                .Where(t => t.Code == (auditItem.RequiresRefrigeration ? "REFRIGERATED_TRUCK" : "DRY_TRUCK"))
-                .Select(t => t.Co2ePerTonKm)
-                .FirstOrDefaultAsync(ct);
-            decimal perTonKm = transportFactor > 0m ? transportFactor : (auditItem.RequiresRefrigeration ? 0.21m : 0.13m);
-            newDeadFreightCo2eKg = Math.Round((auditItem.ReturnedWeightKg / 1000m) * parentAudit.RouteDistanceKm * perTonKm, 4);
+            decimal diversionKm = await ResolveDiversionDistanceKmAsync(
+                parentAudit.OriginMunCode,
+                parentAudit.DestinationMunCode,
+                request.TargetLocationId,
+                ct);
+            decimal diversionFreightCo2eKg = Math.Round((auditItem.ReturnedWeightKg / 1000m) * diversionKm * perTonKm, 4);
+            newDeadFreightCo2eKg = Math.Round(oneWayOutboundCo2eKg + diversionFreightCo2eKg, 4);
+        }
+        else
+        {
+            newDeadFreightCo2eKg = Math.Round(oneWayOutboundCo2eKg * 2m, 4);
         }
 
         auditItem.DisposalDestination = destination;
@@ -1298,8 +1541,9 @@ public sealed partial class CarbonApplicationService(
 
         parentAudit.TotalDeadFreightCo2eKg = Math.Round(parentAudit.Items.Sum(i => i.Id == auditItem.Id ? newDeadFreightCo2eKg : i.DeadFreightCo2eKg), 4);
         parentAudit.TotalDisposalCo2eKg = Math.Round(parentAudit.Items.Sum(i => i.Id == auditItem.Id ? newDisposalCo2eKg : i.DisposalCo2eKg), 4);
+        // GHG Protocol: TotalCo2eKg operacional soma apenas Frete + Descarte (sem dupla contagem com Cat. 1 Produção Embutida)
         parentAudit.TotalCo2eKg = Math.Round(
-            parentAudit.TotalEmbeddedFoodCo2eKg + parentAudit.TotalDeadFreightCo2eKg + parentAudit.TotalDisposalCo2eKg,
+            parentAudit.TotalDeadFreightCo2eKg + parentAudit.TotalDisposalCo2eKg,
             4);
         parentAudit.DateUpdated = DateTime.UtcNow;
 
@@ -1307,13 +1551,134 @@ public sealed partial class CarbonApplicationService(
         await transaction.CommitAsync(ct);
 
         logger.LogInformation(
-            "Destino de triagem do item {AuditItemId} atualizado para {Destination}. Novo DisposalCo2eKg: {DisposalCo2eKg} kg CO2e.",
+            "Destino de triagem do item {AuditItemId} atualizado para {Destination}. Novo DisposalCo2eKg: {DisposalCo2eKg} kg CO2e | DeadFreightCo2eKg: {DeadFreightCo2eKg} kg CO2e.",
             auditItemId,
             destination,
-            newDisposalCo2eKg);
+            newDisposalCo2eKg,
+            newDeadFreightCo2eKg);
 
         var updatedBlocks = await BuildLineageBlocksInternalAsync(parentAudit.IdGuidBlockAudit, ct);
         return updatedBlocks.First();
+    }
+
+    public async Task<DockCheckinResponse> RegisterDockCheckinAsync(
+        Guid auditId,
+        DockCheckinRequest request,
+        CancellationToken ct = default)
+    {
+        var audit = await dbContext.AuditEntities
+            .Include(a => a.Items)
+            .FirstOrDefaultAsync(a => a.Id == auditId && a.Active, ct)
+            ?? await dbContext.AuditEntities
+                .Include(a => a.Items)
+                .FirstOrDefaultAsync(a => a.IdGuidBlockAudit == auditId && a.Active, ct)
+            ?? throw new KeyNotFoundException($"Auditoria '{auditId}' não encontrada.");
+
+        var normalizedStatus = request.PhysicalStatus.Trim().ToUpperInvariant() switch
+        {
+            "RETAINED_AT_CLIENT" => "RETAINED_AT_CLIENT",
+            "NO_PHYSICAL_ENTRY" => "NO_PHYSICAL_ENTRY",
+            "DISPOSED_AT_STORE" => "DISPOSED_AT_STORE",
+            _ => "ARRIVED_AT_DOCK"
+        };
+
+        var normalizedSanitary = request.SanitaryCondition.Trim().ToUpperInvariant() switch
+        {
+            "INDUSTRIAL_PROCESSING" => "INDUSTRIAL_PROCESSING",
+            "CONDEMNED" => "CONDEMNED",
+            _ => "HUMAN_CONSUMPTION"
+        };
+
+        decimal effectiveWeightKg = request.ScaleWeightKg > 0m ? request.ScaleWeightKg : audit.TotalReturnedWeightKg;
+        decimal clampedTempC = Math.Clamp(request.MeasuredTempC, -25m, 45m);
+
+        var checkin = new DockCheckinEntity
+        {
+            Id = Guid.NewGuid(),
+            AuditId = audit.Id,
+            BlockAuditId = audit.IdGuidBlockAudit,
+            ReturnNfeAccessKey = string.IsNullOrWhiteSpace(request.ReturnNfeAccessKey) ? audit.AccessKey : request.ReturnNfeAccessKey.Trim(),
+            PhysicalStatus = normalizedStatus,
+            ScaleWeightKg = Math.Round(effectiveWeightKg, 3),
+            MeasuredTempC = Math.Round(clampedTempC, 2),
+            SanitaryCondition = normalizedSanitary,
+            VehiclePlate = string.IsNullOrWhiteSpace(request.VehiclePlate) ? null : request.VehiclePlate.Trim().ToUpperInvariant(),
+            RomaneioNumber = string.IsNullOrWhiteSpace(request.RomaneioNumber) ? null : request.RomaneioNumber.Trim(),
+            InspectorName = string.IsNullOrWhiteSpace(request.InspectorName) ? "Conferência Portaria/Doca" : request.InspectorName.Trim(),
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+            CheckedInAtUtc = DateTimeOffset.UtcNow
+        };
+
+        dbContext.DockCheckins.Add(checkin);
+
+        var blockAudits = await dbContext.AuditEntities
+            .Include(a => a.Items)
+            .Where(a => a.IdGuidBlockAudit == audit.IdGuidBlockAudit && a.Active)
+            .ToListAsync(ct);
+
+        var transportFactors = await dbContext.TransportEmissionFactors
+            .AsNoTracking()
+            .ToDictionaryAsync(t => t.Code, t => t.Co2ePerTonKm, ct);
+
+        foreach (var blkAudit in blockAudits)
+        {
+            decimal routeKm = blkAudit.RouteDistanceKm > 0m ? blkAudit.RouteDistanceKm : 98.4m;
+            foreach (var item in blkAudit.Items)
+            {
+                decimal perTonKm = item.RequiresRefrigeration
+                    ? transportFactors.GetValueOrDefault("REFRIGERATED_TRUCK", 0.21m)
+                    : transportFactors.GetValueOrDefault("DRY_TRUCK", 0.13m);
+
+                decimal oneWayCo2 = Math.Round((item.ReturnedWeightKg / 1000m) * routeKm * perTonKm, 4);
+
+                if (normalizedStatus == "NO_PHYSICAL_ENTRY")
+                {
+                    // Devolução sem entrada física: nenhum caminhão de volta nem resíduo físico real
+                    item.DeadFreightCo2eKg = 0m;
+                    item.DisposalCo2eKg = 0m;
+                }
+                else if (normalizedStatus == "DISPOSED_AT_STORE")
+                {
+                    item.DisposalDestination = DisposalDestination.StoreDisposalNoReturn;
+                    item.DeadFreightCo2eKg = oneWayCo2;
+                }
+            }
+
+            blkAudit.TotalDeadFreightCo2eKg = Math.Round(blkAudit.Items.Sum(i => i.DeadFreightCo2eKg), 4);
+            blkAudit.TotalDisposalCo2eKg = Math.Round(blkAudit.Items.Sum(i => i.DisposalCo2eKg), 4);
+            blkAudit.TotalCo2eKg = Math.Round(blkAudit.TotalDeadFreightCo2eKg + blkAudit.TotalDisposalCo2eKg, 4);
+            blkAudit.LossReasonSummary = $"Check-in Doca ({normalizedStatus}) • {clampedTempC:N1}°C • {effectiveWeightKg:N1} kg • {checkin.InspectorName}";
+            blkAudit.DateUpdated = DateTime.UtcNow;
+        }
+
+        await dbContext.SaveChangesAsync(ct);
+
+        var primaryNcm = audit.Items.FirstOrDefault()?.Ncm ?? "08101000";
+        double lat = -22.9099, lon = -47.0626;
+        if (IbgeMunicipalityCatalog.TryGetByCode(audit.DestinationMunCode, out var destInfo))
+        {
+            lat = destInfo.Latitude;
+            lon = destInfo.Longitude;
+        }
+
+        var iso = await GetIsochroneMapAsync(lat, lon, primaryNcm, clampedTempC, 2.5m, ct);
+        var updatedBlocks = await BuildLineageBlocksInternalAsync(audit.IdGuidBlockAudit, ct);
+
+        return new DockCheckinResponse(
+            Checkin: MapDockCheckinDto(checkin),
+            UpdatedBlock: updatedBlocks.First(),
+            ShelfLifeClock: iso.VidaUtil);
+    }
+
+    public async Task<IReadOnlyList<DockCheckinDto>> GetDockCheckinsAsync(CancellationToken ct = default)
+    {
+        var list = await dbContext.DockCheckins
+            .AsNoTracking()
+            .OrderByDescending(d => d.CheckedInAtUtc)
+            .Take(100)
+            .ToListAsync(ct);
+
+        return list.Select(MapDockCheckinDto).ToList();
     }
 
     // ========================================================================
@@ -1568,8 +1933,8 @@ public sealed partial class CarbonApplicationService(
             auditEntity.TotalDisposalCo2eKg += disposalCo2;
         }
 
-        auditEntity.TotalCo2eKg = auditEntity.TotalEmbeddedFoodCo2eKg
-                                + auditEntity.TotalDeadFreightCo2eKg
+        // GHG Protocol: TotalCo2eKg operacional soma apenas Frete + Descarte (sem dupla contagem com Cat. 1 Produção Embutida)
+        auditEntity.TotalCo2eKg = auditEntity.TotalDeadFreightCo2eKg
                                 + auditEntity.TotalDisposalCo2eKg;
 
         // Só persiste na tabela audit_documents se não violar a constraint única (IdGuidBlockAudit, AccessKey)
@@ -2222,12 +2587,32 @@ public sealed partial class CarbonApplicationService(
     {
         memoryCache.Remove(ParametersCacheKey);
 
-        var blockIds = await dbContext.AuditEntities
+        var activeAuditRows = await dbContext.AuditEntities
             .AsNoTracking()
             .Where(a => a.Active)
-            .Select(a => a.IdGuidBlockAudit)
-            .Distinct()
+            .Select(a => new { a.IdGuidBlockAudit, a.AccessKey, a.DateInserted })
             .ToListAsync(ct);
+
+        var returnKeys = activeAuditRows.Select(x => x.AccessKey).Distinct().ToList();
+        var returnDhEmiByKey = returnKeys.Count == 0
+            ? new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal)
+            : await dbContext.Nfes55
+                .AsNoTracking()
+                .Where(n => returnKeys.Contains(n.AccessKey) && n.FinNFe == 4)
+                .GroupBy(n => n.AccessKey)
+                .Select(g => new { AccessKey = g.Key, DhEmi = g.Min(x => x.DhEmi) })
+                .ToDictionaryAsync(x => x.AccessKey, x => x.DhEmi, StringComparer.Ordinal, ct);
+
+        var blockIds = activeAuditRows
+            .GroupBy(a => a.IdGuidBlockAudit)
+            .OrderBy(g => g
+                .Where(x => returnDhEmiByKey.ContainsKey(x.AccessKey))
+                .Select(x => returnDhEmiByKey[x.AccessKey])
+                .DefaultIfEmpty(DateTimeOffset.MaxValue)
+                .Min())
+            .ThenBy(g => g.Min(x => x.DateInserted))
+            .Select(g => g.Key)
+            .ToList();
 
         foreach (var blockId in blockIds)
         {
@@ -2632,9 +3017,113 @@ public sealed partial class CarbonApplicationService(
             .ToList(),
         Itens: n.Itens
             .OrderBy(i => i.NItem)
-            .Select(i => new NfeItemDto(i.Id, i.NItem, i.CProd, i.NCM, i.XProd, i.CFOP, i.UCom, i.QCom, i.VProd, i.CEAN))
-            .ToList()
+            .Select(i => new NfeItemDto(
+                i.Id,
+                i.NItem,
+                i.CProd,
+                i.NCM,
+                i.XProd,
+                i.CFOP,
+                i.UCom,
+                i.QCom,
+                i.VProd,
+                i.CEAN,
+                i.RefNfeKey,
+                i.RefNfeItem))
+            .ToList(),
+        ModFrete: n.ModFrete
     );
+
+    private static DockCheckinDto MapDockCheckinDto(DockCheckinEntity d) => new(
+        Id: d.Id,
+        AuditId: d.AuditId,
+        BlockAuditId: d.BlockAuditId,
+        ReturnNfeAccessKey: d.ReturnNfeAccessKey,
+        PhysicalStatus: d.PhysicalStatus,
+        ScaleWeightKg: d.ScaleWeightKg,
+        MeasuredTempC: d.MeasuredTempC,
+        SanitaryCondition: d.SanitaryCondition,
+        VehiclePlate: d.VehiclePlate,
+        RomaneioNumber: d.RomaneioNumber,
+        InspectorName: d.InspectorName,
+        Notes: d.Notes,
+        CheckedInAtUtc: d.CheckedInAtUtc
+    );
+
+    private static (string TransportScopeLabel, string DisposalScopeLabel) ResolveGhgScopeLabels(
+        Nfe55ResponseDto parentSaleNfe,
+        IReadOnlyList<Nfe55ResponseDto> returnNfes,
+        IReadOnlyList<Cte57ResponseDto> freightCtes,
+        IReadOnlyList<AuditItemDto> auditItems,
+        DockCheckinDto? latestCheckin)
+    {
+        int modFrete = returnNfes.FirstOrDefault()?.ModFrete ?? parentSaleNfe.ModFrete;
+        bool hasCte = freightCtes.Count > 0;
+
+        string transportLabel = latestCheckin?.PhysicalStatus == "NO_PHYSICAL_ENTRY"
+            ? "Sem Transporte Real (Apenas NF-e)"
+            : hasCte
+                ? "Escopo 3 • Cat. 4 (Frete Contratado c/ CT-e)"
+                : modFrete switch
+                {
+                    3 => "Escopo 1 (Frota Própria do Distribuidor)",
+                    1 or 4 => "Escopo 3 • Cat. 9 (Transporte Downstream / Cliente)",
+                    9 => "Escopo 3 • Cat. 4 (Apenas Ida — Sem Retorno)",
+                    _ => "Escopo 3 • Cat. 4 (Transporte Terceirizado)"
+                };
+
+        bool anyStoreDisposal = latestCheckin?.PhysicalStatus == "DISPOSED_AT_STORE" ||
+                                auditItems.Any(i => i.DisposalDestination == "StoreDisposalNoReturn");
+        bool allRescued = auditItems.Count > 0 &&
+                          auditItems.All(i => i.DisposalDestination is "FoodBankDonation" or "DiscountRedirection");
+
+        string disposalLabel = latestCheckin?.PhysicalStatus == "NO_PHYSICAL_ENTRY"
+            ? "Sem Descarte Físico (Contestação)"
+            : allRescued
+                ? "Aterro Evitado (Lei 14.016 / Escoamento)"
+                : anyStoreDisposal
+                    ? "Escopo 3 • Cat. 12 (Descarte Fim de Vida em Loja)"
+                    : "Escopo 3 • Cat. 5 (Resíduos da Operação no CD)";
+
+        return (transportLabel, disposalLabel);
+    }
+
+    private async Task<decimal> ResolveDiversionDistanceKmAsync(
+        string? originMunCode,
+        string? destMunCode,
+        string? targetLocationId,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(targetLocationId))
+            return 12.0m;
+
+        double docaLat = -22.9099, docaLon = -47.0626;
+        if (IbgeMunicipalityCatalog.TryGetByCode(destMunCode ?? originMunCode, out var munInfo))
+        {
+            docaLat = munInfo.Latitude;
+            docaLon = munInfo.Longitude;
+        }
+
+        if (Guid.TryParse(targetLocationId, out var receiverGuid))
+        {
+            var dbRec = await dbContext.SecondaryReceivers
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == receiverGuid, ct);
+            if (dbRec is not null)
+            {
+                return Math.Max(2.5m, CalculateRoadDistanceKm(docaLat, docaLon, dbRec.Lat, dbRec.Lng));
+            }
+        }
+
+        var catRec = SecondaryReceiversCatalog.FirstOrDefault(r =>
+            string.Equals(r.Id, targetLocationId, StringComparison.OrdinalIgnoreCase));
+        if (catRec is not null)
+        {
+            return Math.Max(2.5m, CalculateRoadDistanceKm(docaLat, docaLon, catRec.Lat, catRec.Lng));
+        }
+
+        return 12.0m;
+    }
 
     private static Cte57ResponseDto ProjectCte57Dto(Cte57Entity c)
     {
@@ -2698,8 +3187,46 @@ public sealed partial class CarbonApplicationService(
         );
     }
 
+    private static decimal ComputeItemUnbackedValueBrl(
+        AuditItemDto item,
+        IReadOnlyDictionary<Guid, decimal> cumulativeBySaleItem)
+    {
+        if (item.DiscrepancyFlags.Any(f => f is "OrphanItem" or "BranchDifferent"))
+            return item.ReturnedTotalValue;
+
+        decimal totalCumKg = item.OriginalSaleItemId.HasValue &&
+                             cumulativeBySaleItem.TryGetValue(item.OriginalSaleItemId.Value, out var sumKg)
+            ? sumKg
+            : item.ReturnedWeightKg;
+
+        if ((item.SoldWeightKg > 0m && totalCumKg > item.SoldWeightKg * 1.005m) ||
+            item.DiscrepancyFlags.Contains("QuantityExceeded"))
+        {
+            if (item.SoldWeightKg <= 0m)
+                return item.ReturnedTotalValue;
+
+            decimal excessKg = Math.Min(item.ReturnedWeightKg, Math.Max(0m, totalCumKg - item.SoldWeightKg));
+            decimal excessRatio = item.ReturnedWeightKg > 0m ? excessKg / item.ReturnedWeightKg : 1m;
+            return Math.Round(item.ReturnedTotalValue * excessRatio, 2);
+        }
+
+        if (item.UnitPriceDifference > 0.01m)
+        {
+            bool sameUnit = string.Equals(item.SoldUnit, item.ReturnedUnit, StringComparison.OrdinalIgnoreCase);
+            decimal qtyBasis = sameUnit ? item.ReturnedQuantity : item.ReturnedWeightKg;
+            return Math.Round(Math.Max(0m, qtyBasis * item.UnitPriceDifference), 2);
+        }
+
+        return item.DiscrepancyFlags.Contains("UnitPriceDivergence")
+            ? Math.Round(Math.Abs(item.ReturnedTotalValue - (string.Equals(item.SoldUnit, item.ReturnedUnit, StringComparison.OrdinalIgnoreCase)
+                ? item.ReturnedQuantity * item.SoldUnitPrice
+                : item.ReturnedWeightKg * item.SoldUnitPrice)), 2)
+            : 0m;
+    }
+
     private static string FormatMatchStrategy(ItemMatchStrategy strategy) => strategy switch
     {
+        ItemMatchStrategy.DfeReferenciado => "DfeReferenciado",
         ItemMatchStrategy.ExactEan => "ExactCodeAndEan",
         ItemMatchStrategy.NcmAndPrice or ItemMatchStrategy.NcmAndText => "NcmAndSemanticStopWords",
         ItemMatchStrategy.NcmFallback => "InfCplAiBoxWeightNormalization",
@@ -2870,7 +3397,18 @@ public sealed partial class CarbonApplicationService(
             nfe.Itens
                 .OrderBy(i => i.NItem)
                 .Select((item, idx) =>
-                    $"""
+                {
+                    var dfeRefXml = !string.IsNullOrWhiteSpace(item.RefNfeKey) || item.RefNfeItem is > 0
+                        ? $"""
+
+                            <DFeReferenciado>
+                              <chaveAcesso>{item.RefNfeKey ?? refKey}</chaveAcesso>
+                              {(item.RefNfeItem is > 0 ? $"<nItem>{item.RefNfeItem.Value}</nItem>" : string.Empty)}
+                            </DFeReferenciado>
+                        """
+                        : string.Empty;
+
+                    return $"""
                           <det nItem="{(item.NItem > 0 ? item.NItem : idx + 1)}">
                             <prod>
                               <cProd>{item.CProd}</cProd>
@@ -2880,9 +3418,10 @@ public sealed partial class CarbonApplicationService(
                               <uCom>{item.UCom}</uCom>
                               <qCom>{item.QCom.ToString("F2", CultureInfo.InvariantCulture)}</qCom>
                               <vProd>{item.VProd.ToString("F2", CultureInfo.InvariantCulture)}</vProd>
-                            </prod>
+                            </prod>{dfeRefXml}
                           </det>
-                    """));
+                    """;
+                }));
 
         var totalVProd = nfe.Itens.Sum(i => i.VProd).ToString("F2", CultureInfo.InvariantCulture);
 

@@ -116,6 +116,40 @@ public static class CarbonApiEndpoints
         .ProducesValidationProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status404NotFound);
 
+        api.MapPost("/audits/{auditId:guid}/dock-checkin", async (
+            Guid auditId,
+            [FromBody] DockCheckinRequest request,
+            [FromServices] ICarbonApplicationService service,
+            CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.PhysicalStatus))
+            {
+                return Results.Problem(
+                    title: "Status físico obrigatório.",
+                    detail: "Informe a situação física aferida na portaria/doca.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var result = await service.RegisterDockCheckinAsync(auditId, request, ct);
+            return Results.Ok(result);
+        })
+        .WithName("RegisterDockCheckin")
+        .WithTags("Grupo B - Cadeia Documental & Auditoria")
+        .Produces<DockCheckinResponse>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapGet("/audits/dock-checkins", async (
+            [FromServices] ICarbonApplicationService service,
+            CancellationToken ct) =>
+        {
+            var list = await service.GetDockCheckinsAsync(ct);
+            return Results.Ok(list);
+        })
+        .WithName("GetDockCheckins")
+        .WithTags("Grupo B - Cadeia Documental & Auditoria")
+        .Produces<IReadOnlyList<DockCheckinDto>>(StatusCodes.Status200OK);
+
         // ====================================================================
         // GRUPO C — Busca de NF-e de Saída e Registro de Recusa na Doca
         // ====================================================================
