@@ -6,7 +6,8 @@ public enum ItemMatchStrategy
     ExactEan = 1,
     NcmAndPrice = 2,
     NcmAndText = 3,
-    NcmFallback = 4
+    NcmFallback = 4,
+    DfeReferenciado = 5 // Busca primária exata via <DFeReferenciado><chaveAcesso> + <nItem>
 }
 
 [Flags]

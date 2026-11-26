@@ -1,4 +1,4 @@
-﻿namespace CarbonEngine.Core;
+namespace CarbonEngine.Core;
 
 public enum FiscalParseStatus
 {
@@ -80,7 +80,9 @@ public record NfeItemRaw(
     decimal vSeg = 0m,
     decimal vOutro = 0m,
     decimal vIpi = 0m,
-    decimal vIcmsSt = 0m
+    decimal vIcmsSt = 0m,
+    string? refNfeKey = null,
+    int? refNfeItem = null
 );
 
 // Retorno específico da NF-e (modelo 55)

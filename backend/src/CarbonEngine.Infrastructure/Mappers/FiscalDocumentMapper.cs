@@ -1,4 +1,4 @@
-﻿using CarbonEngine.Core;
+using CarbonEngine.Core;
 using CarbonEngine.Infrastructure.Entities;
 
 namespace CarbonEngine.Infrastructure.Mappers;
@@ -72,7 +72,9 @@ public static class FiscalDocumentMapper
                 VIpi = p.vIpi,
                 VIcmsSt = p.vIcmsSt,
                 CEAN = p.cEAN ?? string.Empty,
-                NItem = p.det
+                NItem = p.det,
+                RefNfeKey = p.refNfeKey,
+                RefNfeItem = p.refNfeItem
             }).ToList()
         },
 

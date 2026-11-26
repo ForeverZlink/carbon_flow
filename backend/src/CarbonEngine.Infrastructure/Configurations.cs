@@ -122,6 +122,8 @@ public class NfeItemConfiguration : IEntityTypeConfiguration<NfeItemEntity>
         builder.Property(x => x.VIpi).HasPrecision(15, 2).HasDefaultValue(0m);
         builder.Property(x => x.VIcmsSt).HasPrecision(15, 2).HasDefaultValue(0m);
         builder.Property(x => x.CEAN).HasMaxLength(120);
+        builder.Property(x => x.RefNfeKey).HasMaxLength(44);
+        builder.Property(x => x.RefNfeItem);
         builder.HasIndex(x => x.NCM);
         builder.Property(x => x.NItem);
         builder.HasQueryFilter(x => !x.Nfe55.IsDeactivated);

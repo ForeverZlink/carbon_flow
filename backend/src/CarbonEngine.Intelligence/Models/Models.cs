@@ -1,4 +1,4 @@
-﻿using CarbonEngine.Core.Enums;
+using CarbonEngine.Core.Enums;
 
 namespace CarbonEngine.Intelligence.Models;
 
@@ -16,7 +16,11 @@ public record FiscalItemInput(
     decimal VSeg = 0m,
     decimal VOutro = 0m,
     decimal VIpi = 0m,
-    decimal VIcmsSt = 0m
+    decimal VIcmsSt = 0m,
+    int NItem = 0,
+    string? RefNfeKey = null,
+    int? RefNfeItem = null,
+    string? SaleAccessKey = null
 )
 {
     public decimal UnitPrice => QCom > 0 ? Math.Round(VProd / QCom, 4) : 0m;

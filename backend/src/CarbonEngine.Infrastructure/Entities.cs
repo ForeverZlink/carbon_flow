@@ -117,6 +117,8 @@ public class NfeItemEntity
     public decimal VIpi { get; set; }
     public decimal VIcmsSt { get; set; }
     public string CEAN { get; set; } = string.Empty;
+    public string? RefNfeKey { get; set; }
+    public int? RefNfeItem { get; set; }
 
 }
 

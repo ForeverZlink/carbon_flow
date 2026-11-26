@@ -1,4 +1,4 @@
-﻿using CarbonEngine.Core;
+using CarbonEngine.Core;
 using CarbonEngine.Core.Security;
 using CarbonEngine.Fiscal.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -82,7 +82,7 @@ namespace CarbonEngine.Fiscal.Engine
             var dest = ExtractDest(infNFe.dest);
             var volumes = ExtractVolumes(nfeProc!);
             var items = ExtractProducts(nfeProc!, xmlString);
-            var referencedKeys = ExtractReferencedNfeKeys(ide.NFref);
+            var referencedKeys = ExtractReferencedNfeKeys(ide.NFref, items);
 
             int modFrete = (int)(infNFe.transp?.modFrete ?? 0);
 
@@ -175,13 +175,21 @@ namespace CarbonEngine.Fiscal.Engine
             return parsedNfe;
         }
 
-        private static IReadOnlyList<string> ExtractReferencedNfeKeys(IEnumerable<NFref>? nfRefList)
+        private static IReadOnlyList<string> ExtractReferencedNfeKeys(
+            IEnumerable<NFref>? nfRefList,
+            IReadOnlyList<NfeItemRaw> items)
         {
-            if (nfRefList is null) return [];
-
-            return nfRefList
+            var headerRefs = nfRefList?
                 .Where(r => !string.IsNullOrWhiteSpace(r.refNFe))
                 .Select(r => r.refNFe.Trim())
+                ?? [];
+
+            var itemDfeRefs = items
+                .Where(i => !string.IsNullOrWhiteSpace(i.refNfeKey))
+                .Select(i => i.refNfeKey!.Trim());
+
+            return headerRefs
+                .Concat(itemDfeRefs)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
@@ -248,7 +256,7 @@ namespace CarbonEngine.Fiscal.Engine
                 return [];
             }
 
-            var taxByItem = ExtractItemTaxesFromXml(xmlString);
+            var extrasByItem = ExtractItemXmlExtras(xmlString);
             var listItemRaw = new List<NfeItemRaw>(detList.Count);
 
             foreach (var item in detList)
@@ -260,7 +268,7 @@ namespace CarbonEngine.Fiscal.Engine
                     continue;
                 }
 
-                taxByItem.TryGetValue(item.nItem, out var itemTaxes);
+                extrasByItem.TryGetValue(item.nItem, out var itemExtras);
 
                 listItemRaw.Add(new NfeItemRaw(
                     cProd: prod.cProd ?? string.Empty,
@@ -276,17 +284,30 @@ namespace CarbonEngine.Fiscal.Engine
                     vFrete: prod.vFrete ?? 0m,
                     vSeg: prod.vSeg ?? 0m,
                     vOutro: prod.vOutro ?? 0m,
-                    vIpi: itemTaxes.VIpi,
-                    vIcmsSt: itemTaxes.VIcmsSt
+                    vIpi: itemExtras.VIpi,
+                    vIcmsSt: itemExtras.VIcmsSt,
+                    refNfeKey: itemExtras.RefNfeKey,
+                    refNfeItem: itemExtras.RefNfeItem
                 ));
             }
 
             return listItemRaw;
         }
 
-        private static Dictionary<int, (decimal VIpi, decimal VIcmsSt)> ExtractItemTaxesFromXml(string xmlString)
+        private readonly record struct DetXmlExtras(
+            decimal VIpi,
+            decimal VIcmsSt,
+            string? RefNfeKey,
+            int? RefNfeItem);
+
+        /// <summary>
+        /// Extrai campos estendidos de cada &lt;det nItem="..."&gt; diretamente do XML (incluindo o grupo
+        /// &lt;DFeReferenciado&gt;&lt;chaveAcesso&gt;...&lt;/chaveAcesso&gt;&lt;nItem&gt;...&lt;/nItem&gt;&lt;/DFeReferenciado&gt; da NT 2025.002
+        /// e tributos IPI/ICMS-ST para rateio líquido).
+        /// </summary>
+        private static Dictionary<int, DetXmlExtras> ExtractItemXmlExtras(string xmlString)
         {
-            var dict = new Dictionary<int, (decimal VIpi, decimal VIcmsSt)>();
+            var dict = new Dictionary<int, DetXmlExtras>();
             try
             {
                 var doc = XDocument.Parse(xmlString);
@@ -296,18 +317,52 @@ namespace CarbonEngine.Fiscal.Engine
                     if (!int.TryParse(nItemAttr, out var nItem))
                         continue;
 
+                    decimal vIpi = 0m, vIcmsSt = 0m;
                     var impostoEl = detEl.Elements().FirstOrDefault(e => e.Name.LocalName == "imposto");
-                    if (impostoEl is null)
-                        continue;
+                    if (impostoEl is not null)
+                    {
+                        vIpi = ParseFirstElementDecimal(impostoEl, "vIPI");
+                        vIcmsSt = ParseFirstElementDecimal(impostoEl, "vICMSST");
+                    }
 
-                    decimal vIpi = ParseFirstElementDecimal(impostoEl, "vIPI");
-                    decimal vIcmsSt = ParseFirstElementDecimal(impostoEl, "vICMSST");
-                    dict[nItem] = (vIpi, vIcmsSt);
+                    string? refKey = null;
+                    int? refItem = null;
+                    var dfeRefEl = detEl
+                        .Descendants()
+                        .FirstOrDefault(e => e.Name.LocalName.Equals("DFeReferenciado", StringComparison.OrdinalIgnoreCase));
+
+                    if (dfeRefEl is not null)
+                    {
+                        var rawKey = dfeRefEl
+                            .Elements()
+                            .FirstOrDefault(e => e.Name.LocalName.Equals("chaveAcesso", StringComparison.OrdinalIgnoreCase))
+                            ?.Value;
+
+                        if (!string.IsNullOrWhiteSpace(rawKey))
+                        {
+                            var cleanDigits = new string(rawKey.Where(char.IsAsciiDigit).ToArray());
+                            refKey = cleanDigits.Length > 0 ? cleanDigits : rawKey.Trim();
+                        }
+
+                        var rawRefItem = dfeRefEl
+                            .Elements()
+                            .FirstOrDefault(e => e.Name.LocalName.Equals("nItem", StringComparison.OrdinalIgnoreCase))
+                            ?.Value;
+
+                        if (!string.IsNullOrWhiteSpace(rawRefItem) &&
+                            int.TryParse(rawRefItem.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedRefItem) &&
+                            parsedRefItem > 0)
+                        {
+                            refItem = parsedRefItem;
+                        }
+                    }
+
+                    dict[nItem] = new DetXmlExtras(vIpi, vIcmsSt, refKey, refItem);
                 }
             }
             catch
             {
-                // Ignora silenciosamente falha auxiliar de imposto mantendo 0m
+                // Ignora silenciosamente falha auxiliar mantendo defaults
             }
 
             return dict;
