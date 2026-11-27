@@ -1,0 +1,6 @@
+{
+  "name": "CarbonEngine",
+  "description": "Plataforma automatizada de auditoria de Emissões de Carbono (Escopo 3), Perda de Alimentos e Frete Morto a partir de documentos fiscais brasileiros (NF-e e CT-e).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
