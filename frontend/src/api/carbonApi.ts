@@ -879,19 +879,29 @@ function normalizeLineageBlockStrict(raw: unknown, idx: number): FiscalLineageBl
       pick(obj, 'tituloBloco', 'TituloBloco') ??
         `NF Saída #${parentSaleNfe.nNF} • ${destinationMunName}`
     ),
-    routeCache: {
-      originCep: String(pick(rawRoute, 'originCep', 'OriginCep') ?? parentSaleNfe.emit.cep ?? ''),
-      originIbgeCode: String(pick(rawRoute, 'originIbgeCode', 'OriginIbgeCode') ?? originMunCode),
-      destinationCep: String(pick(rawRoute, 'destinationCep', 'DestinationCep') ?? parentSaleNfe.dest.cep ?? ''),
-      destinationIbgeCode: String(pick(rawRoute, 'destinationIbgeCode', 'DestinationIbgeCode') ?? destinationMunCode),
-      originLat: Number(pick(rawRoute, 'originLat', 'OriginLat') ?? -23.5329),
-      originLon: Number(pick(rawRoute, 'originLon', 'OriginLon') ?? -46.7361),
-      destinationLat: Number(pick(rawRoute, 'destinationLat', 'DestinationLat') ?? -22.9099),
-      destinationLon: Number(pick(rawRoute, 'destinationLon', 'DestinationLon') ?? -47.0626),
-      distanceKm: Number(pick(rawRoute, 'distanceKm', 'DistanceKm') ?? pick(rawAudit, 'routeDistanceKm', 'RouteDistanceKm') ?? 0),
-      source: 'OSRM',
-      createdAt: String(pick(rawRoute, 'createdAt', 'CreatedAt') ?? new Date().toISOString()),
-    },
+    routeCache: (() => {
+      const origLat = Number(pick(rawRoute, 'originLat', 'OriginLat') ?? -23.5329);
+      const origLon = Number(pick(rawRoute, 'originLon', 'OriginLon') ?? -46.7361);
+      const destLat = Number(
+        pick(rawRoute, 'destinationLat', 'DestinationLat') ?? origLat
+      );
+      const destLon = Number(
+        pick(rawRoute, 'destinationLon', 'DestinationLon') ?? origLon
+      );
+      return {
+        originCep: String(pick(rawRoute, 'originCep', 'OriginCep') ?? parentSaleNfe.emit.cep ?? ''),
+        originIbgeCode: String(pick(rawRoute, 'originIbgeCode', 'OriginIbgeCode') ?? originMunCode),
+        destinationCep: String(pick(rawRoute, 'destinationCep', 'DestinationCep') ?? parentSaleNfe.dest.cep ?? ''),
+        destinationIbgeCode: String(pick(rawRoute, 'destinationIbgeCode', 'DestinationIbgeCode') ?? destinationMunCode),
+        originLat: origLat,
+        originLon: origLon,
+        destinationLat: destLat,
+        destinationLon: destLon,
+        distanceKm: Number(pick(rawRoute, 'distanceKm', 'DistanceKm') ?? pick(rawAudit, 'routeDistanceKm', 'RouteDistanceKm') ?? 0),
+        source: 'OSRM' as const,
+        createdAt: String(pick(rawRoute, 'createdAt', 'CreatedAt') ?? new Date().toISOString()),
+      };
+    })(),
     parentSaleNfe,
     returnNfes,
     freightCtes,
@@ -1633,8 +1643,15 @@ export async function registrarCheckinDoca(
 // GRUPO B.2 — GET /api/v1/audits/returns & GET /api/v1/audits/returns/{id}
 // ============================================================================
 
+export type SeveridadeFiltroAuditoria =
+  | 'ALL'
+  | 'DIVERGENTE'
+  | 'SEM_LASTRO'
+  | 'OK'
+  | SeveridadeFalha;
+
 export interface FiltroDevolucoes {
-  severidade?: 'ALL' | SeveridadeFalha;
+  severidade?: SeveridadeFiltroAuditoria;
   clienteCod?: string;
   regra?: string;
   valorMin?: number;
@@ -1773,9 +1790,31 @@ export async function listarMatrizDevolucoes(
   await simulateNetworkDelay(130);
   recalcularScoresComParametrosAtuais();
 
+  const globalResumo = computeMockAuditSummary(devolucoesState);
+  let sortByPriority = false;
+
   const filtered = devolucoesState.filter((d) => {
     if (filtros?.severidade && filtros.severidade !== 'ALL') {
-      if (!d.falhas.some((f) => f.severidade === filtros.severidade)) return false;
+      if (filtros.severidade === 'DIVERGENTE') {
+        if (d.falhas.length === 0 && d.status === 'OK') return false;
+        sortByPriority = true;
+      } else if (filtros.severidade === 'SEM_LASTRO') {
+        if (
+          !d.falhas.some(
+            (f) => f.severidade === 'CRITICA' || f.severidade === 'ALTA'
+          )
+        ) {
+          return false;
+        }
+        sortByPriority = true;
+      } else if (filtros.severidade === 'OK') {
+        if (d.falhas.length > 0 || d.status !== 'OK') return false;
+      } else {
+        if (!d.falhas.some((f) => f.severidade === filtros.severidade)) {
+          return false;
+        }
+        sortByPriority = true;
+      }
     }
     if (filtros?.clienteCod && filtros.clienteCod !== 'ALL') {
       if (d.clienteCod !== filtros.clienteCod) return false;
@@ -1803,7 +1842,11 @@ export async function listarMatrizDevolucoes(
     return true;
   });
 
-  const totalCount = filtered.length;
+  const ordered = sortByPriority
+    ? [...filtered].sort((a, b) => a.score - b.score || b.valor - a.valor)
+    : filtered;
+
+  const totalCount = ordered.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * pageSize;
@@ -1813,8 +1856,8 @@ export async function listarMatrizDevolucoes(
     pageSize,
     totalCount,
     totalPages,
-    resumo: computeMockAuditSummary(filtered),
-    items: filtered.slice(start, start + pageSize),
+    resumo: globalResumo,
+    items: ordered.slice(start, start + pageSize),
   };
 }
 

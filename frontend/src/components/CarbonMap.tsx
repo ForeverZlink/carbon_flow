@@ -35,6 +35,7 @@ import {
   AutocompleteOption,
 } from '@/components/ui/NoteAutocomplete';
 import { HEADQUARTERS_PLANT } from '@/data/mockCarbonData';
+import { HeadquartersMapNode } from '@/lib/apiAdapters';
 import {
   ReceptorAlcancavel,
   SupplierNode,
@@ -54,6 +55,7 @@ import { calcularVidaUtilRestante } from '@/lib/vidaUtil';
 
 interface CarbonMapProps {
   suppliers: SupplierNode[];
+  headquarters?: HeadquartersMapNode | null;
   selectedSupplierId: string | null;
   onSelectSupplier: (supplier: SupplierNode | null) => void;
   onFilterAuditBySupplier: (supplierId: string) => void;
@@ -88,13 +90,43 @@ function createCurvedRoute(
 }
 
 const MapViewportController: React.FC<{
-  center: [number, number];
-  zoom: number;
-}> = ({ center, zoom }) => {
+  selectedCoordinates: [number, number] | null;
+  allBoundsPoints: [number, number][];
+  fitTrigger: number;
+}> = ({ selectedCoordinates, allBoundsPoints, fitTrigger }) => {
   const map = useMap();
+
   React.useEffect(() => {
-    map.flyTo(center, zoom, { duration: 0.75 });
-  }, [center, zoom, map]);
+    if (selectedCoordinates) {
+      map.flyTo(selectedCoordinates, 12, { duration: 0.75 });
+      return;
+    }
+
+    const validPoints = allBoundsPoints.filter(
+      ([lat, lng]) =>
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        (Math.abs(lat) > 0.01 || Math.abs(lng) > 0.01)
+    );
+
+    if (validPoints.length === 1) {
+      map.setView(validPoints[0], 11);
+    } else if (validPoints.length > 1) {
+      map.fitBounds(validPoints, {
+        padding: [52, 52],
+        maxZoom: 12,
+        animate: true,
+        duration: 0.65,
+      });
+    }
+  }, [
+    map,
+    selectedCoordinates?.[0],
+    selectedCoordinates?.[1],
+    allBoundsPoints.length,
+    fitTrigger,
+  ]);
+
   return null;
 };
 
@@ -126,6 +158,7 @@ const RECEPTOR_META: Record<
 
 export const CarbonMap: React.FC<CarbonMapProps> = ({
   suppliers,
+  headquarters,
   selectedSupplierId,
   onSelectSupplier,
   onFilterAuditBySupplier,
@@ -133,8 +166,24 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
   externalTempC,
 }) => {
   const [mapStyle, setMapStyle] = useState<'light' | 'dark'>('light');
-  const [mapCenter, setMapCenter] = useState<[number, number]>([-22.75, -46.9]);
-  const [mapZoom, setMapZoom] = useState<number>(7);
+  const [fitTrigger, setFitTrigger] = useState(0);
+
+  const effectiveHq = useMemo<HeadquartersMapNode>(() => {
+    if (headquarters) return headquarters;
+    return {
+      razaoSocial: HEADQUARTERS_PLANT.razaoSocial,
+      nomeCurto: 'CD Matriz FLV',
+      cnpj: HEADQUARTERS_PLANT.cnpj,
+      cidade: 'São Paulo',
+      uf: 'SP',
+      coordinates: HEADQUARTERS_PLANT.coordinates,
+    };
+  }, [headquarters]);
+
+  const allBoundsPoints = useMemo<[number, number][]>(
+    () => [effectiveHq.coordinates, ...suppliers.map((s) => s.coordinates)],
+    [effectiveHq, suppliers]
+  );
 
   // Estado interativo do Relógio de Vida Útil (Q10 = 2)
   const [tempBauC, setTempBauC] = useState<number>(12.5);
@@ -177,13 +226,6 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
     () => suppliers.find((s) => s.id === selectedSupplierId) || null,
     [suppliers, selectedSupplierId]
   );
-
-  useEffect(() => {
-    if (selectedSupplier) {
-      setMapCenter(selectedSupplier.coordinates);
-      setMapZoom(11);
-    }
-  }, [selectedSupplierId]);
 
   const fatorProdutoSelecionado = useMemo(() => {
     if (!selectedSupplier) return parametros.fatoresNcm[0];
@@ -318,14 +360,11 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
 
   const handleSelectNode = (supplier: SupplierNode) => {
     onSelectSupplier(supplier);
-    setMapCenter(supplier.coordinates);
-    setMapZoom(11);
   };
 
   const handleResetView = () => {
     onSelectSupplier(null);
-    setMapCenter([-22.75, -46.9]);
-    setMapZoom(7);
+    setFitTrigger((n) => n + 1);
   };
 
   const getRouteColors = (efficiency: SupplierNode['efficiency']) => {
@@ -412,11 +451,19 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
               className="w-full sm:w-72"
             />
           )}
-          {selectedSupplier && (
+          {selectedSupplier ? (
             <Button variant="ghost" size="sm" onClick={handleResetView}>
-              Ver Estado Inteiro
+              Ver Todas as Lojas ({suppliers.length})
             </Button>
-          )}
+          ) : suppliers.length > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setFitTrigger((n) => n + 1)}
+            >
+              Enquadrar Lojas ({suppliers.length})
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             size="sm"
@@ -431,8 +478,8 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
       {/* Map Canvas */}
       <div className="relative flex-1 min-h-[500px] w-full bg-slate-100 dark:bg-slate-950 rounded-b-xl overflow-hidden">
         <MapContainer
-          center={mapCenter}
-          zoom={mapZoom}
+          center={effectiveHq.coordinates}
+          zoom={9}
           scrollWheelZoom={true}
           className="h-full w-full z-0"
           style={{ height: '100%', minHeight: '500px' }}
@@ -441,13 +488,19 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
             attribution='&copy; <a href="https://carto.com/">CARTO</a>'
             url={tileUrl}
           />
-          <MapViewportController center={mapCenter} zoom={mapZoom} />
+          <MapViewportController
+            selectedCoordinates={
+              selectedSupplier ? selectedSupplier.coordinates : null
+            }
+            allBoundsPoints={allBoundsPoints}
+            fitTrigger={fitTrigger}
+          />
 
           {suppliers.map((sup) => {
             const style = getRouteColors(sup.efficiency);
             const isSelected = selectedSupplierId === sup.id;
             const curvedPositions = createCurvedRoute(
-              HEADQUARTERS_PLANT.coordinates,
+              effectiveHq.coordinates,
               sup.coordinates
             );
 
@@ -495,7 +548,12 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                 >
                   <LeafletTooltip direction="top" offset={[0, -6]}>
                     <div className="px-1.5 py-0.5 text-xs">
-                      <strong>{sup.cidade}</strong> • {sup.taxaDevolucaoPct}% Dev
+                      <strong className="block text-slate-900">
+                        {sup.razaoSocial}
+                      </strong>
+                      <span className="text-[11px] text-slate-600">
+                        {sup.cidade}/{sup.uf} • {sup.taxaDevolucaoPct}% Dev
+                      </span>
                     </div>
                   </LeafletTooltip>
                 </CircleMarker>
@@ -570,7 +628,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
           )}
 
           <CircleMarker
-            center={HEADQUARTERS_PLANT.coordinates}
+            center={effectiveHq.coordinates}
             radius={8}
             pathOptions={{
               color: '#FFFFFF',
@@ -584,7 +642,7 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
           >
             <LeafletTooltip permanent direction="right" offset={[8, 0]}>
               <span className="text-[11px] font-semibold text-slate-900">
-                CD Matriz FLV (São Paulo - SP)
+                CD: {effectiveHq.nomeCurto} ({effectiveHq.cidade} - {effectiveHq.uf})
               </span>
             </LeafletTooltip>
           </CircleMarker>
@@ -913,8 +971,8 @@ export const CarbonMap: React.FC<CarbonMapProps> = ({
                         onClick={() =>
                           setLegalPayload(
                             buildLei14016Payload({
-                              doadorNome: HEADQUARTERS_PLANT.razaoSocial,
-                              doadorCnpj: HEADQUARTERS_PLANT.cnpj,
+                              doadorNome: effectiveHq.razaoSocial,
+                              doadorCnpj: effectiveHq.cnpj,
                               receptorNome: selectedReceptor.nome,
                               receptorEndereco: selectedReceptor.endereco,
                               receptorTipo: selectedReceptor.tipo,

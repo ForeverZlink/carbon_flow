@@ -109,6 +109,100 @@ export function buildKpisFromApi(
   };
 }
 
+export interface HeadquartersMapNode {
+  razaoSocial: string;
+  nomeCurto: string;
+  cnpj: string;
+  cidade: string;
+  uf: string;
+  coordinates: [number, number];
+}
+
+export function buildHeadquartersFromLineageBlocks(
+  blocks: FiscalLineageBlock[]
+): HeadquartersMapNode | null {
+  if (blocks.length === 0) return null;
+  const withRealParent =
+    blocks.find(
+      (b) =>
+        b.parentSaleNfe.id !== '00000000-0000-0000-0000-000000000000' &&
+        Boolean(b.parentSaleNfe.emit.xNome)
+    ) ?? blocks[0];
+
+  const emit = withRealParent.parentSaleNfe.emit;
+  const cidade =
+    emit.xMun || withRealParent.auditDocument.originMunName || 'Origem';
+  const uf = emit.uf || 'BR';
+  const razaoSocial = emit.xNome || `CD Distribuidor (${cidade})`;
+
+  return {
+    razaoSocial,
+    nomeCurto: razaoSocial.slice(0, 28),
+    cnpj: emit.cnpjCpf || '—',
+    cidade,
+    uf,
+    coordinates: [
+      withRealParent.routeCache.originLat,
+      withRealParent.routeCache.originLon,
+    ],
+  };
+}
+
+function resolveStoreActor(blk: FiscalLineageBlock) {
+  const dest = blk.parentSaleNfe.dest;
+  if (dest && (dest.cnpjCpf || dest.xNome || dest.cMun)) {
+    return dest;
+  }
+  const firstRetEmit = blk.returnNfes[0]?.emit;
+  if (firstRetEmit && (firstRetEmit.cnpjCpf || firstRetEmit.xNome)) {
+    return firstRetEmit;
+  }
+  return dest;
+}
+
+/**
+ * Desloca suavemente em espiral determinística lojas diferentes que caíram na mesma coordenada base
+ * (ex.: duas filiais no mesmo bairro ou município pequeno), garantindo que cada pino fique visível e clicável!
+ */
+function spreadOverlappingSuppliers(suppliers: SupplierNode[]): SupplierNode[] {
+  const buckets = new Map<string, number[]>();
+  suppliers.forEach((sup, idx) => {
+    const key = `${sup.coordinates[0].toFixed(3)},${sup.coordinates[1].toFixed(3)}`;
+    const list = buckets.get(key) ?? [];
+    list.push(idx);
+    buckets.set(key, list);
+  });
+
+  const adjusted = suppliers.map((s) => ({
+    ...s,
+    coordinates: [...s.coordinates] as [number, number],
+  }));
+
+  for (const indices of buckets.values()) {
+    if (indices.length <= 1) continue;
+    indices.forEach((supIdx, k) => {
+      if (k === 0) return;
+      const base = adjusted[supIdx].coordinates;
+      const cosLat = Math.max(0.2, Math.cos((base[0] * Math.PI) / 180));
+      // Ângulo áureo (~137.5°) + raio progressivo de ~650m a ~1.8km para separar claramente os pinos no mapa urbano
+      const angle = k * 2.39996323;
+      const radiusKm = 0.65 + Math.floor((k - 1) / 6) * 0.55;
+      let dLat = (radiusKm / 111.32) * Math.sin(angle);
+      const dLon = (radiusKm / (111.32 * cosLat)) * Math.cos(angle);
+      // Em cidades costeiras do RJ/SP (lat ~ -22.9 a -24.0), evita deslocar pino para o mar ao sul
+      if (base[0] < -22.85 && dLat < 0) {
+        dLat = Math.abs(dLat) * 0.85;
+      }
+      adjusted[supIdx].coordinates = [
+        Number((base[0] + dLat).toFixed(5)),
+        Number((base[1] + dLon).toFixed(5)),
+      ];
+    });
+  }
+
+  return adjusted;
+}
+
 /**
  * Deriva nós de clientes/rotas (SupplierNode[]) diretamente dos blocos reais da API.
  */
@@ -118,14 +212,26 @@ export function buildSuppliersFromLineageBlocks(
   const grouped = new Map<string, FiscalLineageBlock[]>();
 
   for (const blk of blocks) {
-    const dest = blk.parentSaleNfe.dest;
+    const dest = resolveStoreActor(blk);
+    const cleanCnpj = (dest.cnpjCpf ?? '').replace(/\D/g, '');
     const key =
-      dest.cnpjCpf ||
+      cleanCnpj ||
+      (dest.xNome ? `${dest.xNome}-${dest.cMun}` : '') ||
       blk.auditDocument.destinationMunCode ||
       blk.idGuidBlockAudit;
     const list = grouped.get(key) ?? [];
     list.push(blk);
     grouped.set(key, list);
+  }
+
+  // Conta quantas filiais compartilham o mesmo nome fantasia/razão social para identificar a filial no rótulo
+  const nameFrequency = new Map<string, number>();
+  for (const grp of grouped.values()) {
+    const actor = resolveStoreActor(grp[0]);
+    const baseName = (actor.xNome || '').trim().toUpperCase();
+    if (baseName) {
+      nameFrequency.set(baseName, (nameFrequency.get(baseName) ?? 0) + 1);
+    }
   }
 
   const suppliers: SupplierNode[] = [];
@@ -134,7 +240,7 @@ export function buildSuppliersFromLineageBlocks(
   for (const [key, grp] of grouped.entries()) {
     idx += 1;
     const first = grp[0];
-    const dest = first.parentSaleNfe.dest;
+    const dest = resolveStoreActor(first);
     const firstItem =
       first.auditDocument.items[0] ?? null;
 
@@ -203,17 +309,31 @@ export function buildSuppliersFromLineageBlocks(
         : 'efficient';
 
     const cidade = dest.xMun || first.auditDocument.destinationMunName || 'Destino';
-    const uf = dest.uf || 'SP';
+    const uf = dest.uf || first.parentSaleNfe.emit.uf || 'RJ';
     const ncm = firstItem?.ncm || first.parentSaleNfe.itens[0]?.ncm || '07020000';
-    const codCliente = dest.cnpjCpf
-      ? `CLI-${dest.cnpjCpf.replace(/\D/g, '').slice(0, 5)}`
-      : `CLI-${String(idx).padStart(5, '0')}`;
+    const cleanCnpj = (dest.cnpjCpf ?? '').replace(/\D/g, '');
+    const branchDigits = cleanCnpj.length === 14 ? cleanCnpj.slice(8, 12) : '';
+    const hasSiblingBranches =
+      Boolean(dest.xNome) &&
+      (nameFrequency.get(dest.xNome.trim().toUpperCase()) ?? 0) > 1 &&
+      branchDigits !== '';
+
+    const displayRazao = hasSiblingBranches
+      ? `${dest.xNome} • Filial ${branchDigits}`
+      : dest.xNome || `Cliente ${cidade}`;
+
+    const codCliente =
+      cleanCnpj.length >= 8
+        ? hasSiblingBranches
+          ? `CLI-${cleanCnpj.slice(0, 5)}/${branchDigits}`
+          : `CLI-${cleanCnpj.slice(0, 5)}`
+        : `CLI-${String(idx).padStart(5, '0')}`;
 
     suppliers.push({
       id: `api-sup-${key}`,
       codigoCliente: codCliente,
-      razaoSocial: dest.xNome || `Cliente ${cidade}`,
-      nomeFantasia: `${dest.xNome || cidade} (${taxaDev}% Dev)`,
+      razaoSocial: displayRazao,
+      nomeFantasia: `${displayRazao} (${taxaDev}% Dev)`,
       cnpj: dest.cnpjCpf || '—',
       cidade,
       uf,
@@ -264,7 +384,7 @@ export function buildSuppliersFromLineageBlocks(
     });
   }
 
-  return suppliers;
+  return spreadOverlappingSuppliers(suppliers);
 }
 
 /**

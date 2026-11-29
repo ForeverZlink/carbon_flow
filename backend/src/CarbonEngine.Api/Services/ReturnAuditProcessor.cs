@@ -150,8 +150,9 @@ public class ReturnAuditProcessor(
                 c.ChavesNFe.Contains(returnNote.AccessKey) ||
                 allMatchedSales.Any(s => c.ChavesNFe.Contains(s.AccessKey)));
 
-            var originMun = linkedCte?.CMunIni ?? originalSale?.Emit.CMun ?? returnNote.Dest?.CMun;
-            var destMun = linkedCte?.CMunFim ?? originalSale?.Dest?.CMun ?? returnNote.Emit.CMun;
+            // Sempre mantém OriginMun = CD do Distribuidor e DestMun = Loja do Cliente (mesmo quando o CT-e de retorno vem no sentido Loja -> CD)
+            var originMun = originalSale?.Emit.CMun ?? returnNote.Dest?.CMun ?? linkedCte?.CMunFim;
+            var destMun = originalSale?.Dest?.CMun ?? returnNote.Emit.CMun ?? linkedCte?.CMunIni;
             var (originEndpoint, destEndpoint) = ResolveEndpoints(linkedCte, originalSale, returnNote);
             var distanceKm = await routeDistanceService.CalculateDistanceKmAsync(originEndpoint, destEndpoint, ct);
 

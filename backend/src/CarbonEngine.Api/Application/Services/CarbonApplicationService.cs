@@ -144,7 +144,13 @@ public sealed partial class CarbonApplicationService(
         new("rec-gsp-10", "Banco de Alimentos CEAGESP São Paulo (BCA)", "BANCO_ALIMENTOS", -23.5361, -46.7368, "Grande SP", "Av. Dr. Gastão Vidigal, 1946 - Vila Leopoldina, São Paulo - SP", 8000m),
         new("rec-gsp-11", "Cozinha Central AlimentaSP — Jaguaré", "COZINHA", -23.5418, -46.7482, "Grande SP", "Av. Jaguaré, 890 - Jaguaré, São Paulo - SP", 3500m),
         new("rec-gsp-12", "Atacarejo Marginal Pinheiros — Escoamento Express", "ATACAREJO", -23.5245, -46.7291, "Grande SP", "Av. Imperatriz Leopoldina, 1120 - Vila Leopoldina, São Paulo - SP", 4100m),
-        new("rec-gsp-13", "Pátio de Compostagem Municipal Lapa / Vila Leopoldina", "COMPOSTAGEM", -23.5194, -46.7218, "Grande SP", "Av. José César de Oliveira, s/n - Vila Leopoldina, São Paulo - SP", 9500m)
+        new("rec-gsp-13", "Pátio de Compostagem Municipal Lapa / Vila Leopoldina", "COMPOSTAGEM", -23.5194, -46.7218, "Grande SP", "Av. José César de Oliveira, s/n - Vila Leopoldina, São Paulo - SP", 9500m),
+        new("rec-rio-01", "CEASA-RJ Grande Rio — Pavilhão Irajá", "ATACAREJO", -22.8261, -43.3372, "Rio de Janeiro - RJ", "Av. Brasil, 19001 - Irajá, Rio de Janeiro/RJ", 7500m),
+        new("rec-rio-02", "Mesa Brasil SESC Rio — Unidade Ramos", "BANCO_ALIMENTOS", -22.8492, -43.2564, "Rio de Janeiro - RJ", "Rua Barreiros, 181 - Ramos, Rio de Janeiro/RJ", 4500m),
+        new("rec-rio-03", "Cozinha Industrial Carioca — Jacarepaguá", "COZINHA", -22.9486, -43.3591, "Rio de Janeiro - RJ", "Estr. dos Bandeirantes, 4800 - Rio de Janeiro/RJ", 2600m),
+        new("rec-rio-04", "Banco de Alimentos Herbert de Souza — Niterói", "BANCO_ALIMENTOS", -22.8858, -43.1153, "Niterói - RJ", "Rua Barão do Amazonas, 318 - Centro, Niterói/RJ", 3000m),
+        new("rec-rio-05", "Ecoparque Caju — Compostagem Orgânica", "COMPOSTAGEM", -22.8803, -43.2219, "Rio de Janeiro - RJ", "Rua Carlos Seidl, 1180 - Caju, Rio de Janeiro/RJ", 12000m),
+        new("rec-ter-01", "CEASA-RJ Entreposto Teresópolis", "ATACAREJO", -22.4123, -42.9656, "Teresópolis - RJ", "Estrada Rio-Bahia, km 81 - Teresópolis/RJ", 4000m)
     ];
 
     // ========================================================================
@@ -551,30 +557,69 @@ public sealed partial class CarbonApplicationService(
                 .ThenByDescending(a => a.TotalReturnedWeightKg)
                 .First();
 
-            var originIbge = primaryAudit.OriginMunCode
-                ?? parentSaleNfe.Emit.CMun
+            // Sempre identifica Origem = CD do Distribuidor (Emit da venda) e Destino = Loja do Cliente (Dest da venda / Emit da devolução)
+            var originIbge = FirstValidIbge(
+                    parentSaleNfe.Emit.CMun,
+                    returnNfes.FirstOrDefault()?.Dest?.CMun,
+                    primaryAudit.OriginMunCode)
                 ?? "3550308";
 
-            var destIbge = primaryAudit.DestinationMunCode
-                ?? parentSaleNfe.Dest?.CMun
-                ?? returnNfes.FirstOrDefault()?.Emit.CMun
-                ?? "3509502";
+            var destIbge = FirstValidIbge(
+                    parentSaleNfe.Dest?.CMun,
+                    returnNfes.FirstOrDefault()?.Emit.CMun,
+                    primaryAudit.DestinationMunCode)
+                ?? originIbge;
 
-            var routeCache = routeCaches.FirstOrDefault(r =>
-                    (r.OriginIbgeCode == originIbge && r.DestinationIbgeCode == destIbge) ||
-                    (r.OriginIbgeCode == destIbge && r.DestinationIbgeCode == originIbge))
-                ?? new RouteDistanceCacheDto(
-                    OriginCep: parentSaleNfe.Emit.Cep ?? "05316900",
-                    OriginIbgeCode: originIbge,
-                    DestinationCep: parentSaleNfe.Dest?.Cep ?? "13080000",
-                    DestinationIbgeCode: destIbge,
-                    OriginLat: -23.5329,
-                    OriginLon: -46.7361,
-                    DestinationLat: -22.9099,
-                    DestinationLon: -47.0626,
-                    DistanceKm: primaryAudit.RouteDistanceKm > 0 ? primaryAudit.RouteDistanceKm : 98.4m,
-                    Source: "OSRM",
-                    CreatedAt: DateTime.UtcNow);
+            var origCep = parentSaleNfe.Emit.Cep ?? returnNfes.FirstOrDefault()?.Dest?.Cep ?? string.Empty;
+            var destCep = parentSaleNfe.Dest?.Cep ?? returnNfes.FirstOrDefault()?.Emit.Cep ?? string.Empty;
+
+            var matchedCache = routeCaches.FirstOrDefault(r =>
+                (r.OriginIbgeCode == originIbge && r.DestinationIbgeCode == destIbge) ||
+                (r.OriginIbgeCode == destIbge && r.DestinationIbgeCode == originIbge));
+
+            bool isReversedCache = matchedCache is not null &&
+                                   originIbge != destIbge &&
+                                   matchedCache.OriginIbgeCode == destIbge &&
+                                   matchedCache.DestinationIbgeCode == originIbge;
+
+            var (resolvedOrigLat, resolvedOrigLon) = ResolveCoordinatesWithCepRefinement(
+                originIbge,
+                origCep,
+                fallbackLat: matchedCache is not null
+                    ? (isReversedCache ? matchedCache.DestinationLat : matchedCache.OriginLat)
+                    : null,
+                fallbackLon: matchedCache is not null
+                    ? (isReversedCache ? matchedCache.DestinationLon : matchedCache.OriginLon)
+                    : null);
+
+            var (resolvedDestLat, resolvedDestLon) = ResolveCoordinatesWithCepRefinement(
+                destIbge,
+                destCep,
+                fallbackLat: matchedCache is not null
+                    ? (isReversedCache ? matchedCache.OriginLat : matchedCache.DestinationLat)
+                    : null,
+                fallbackLon: matchedCache is not null
+                    ? (isReversedCache ? matchedCache.OriginLon : matchedCache.DestinationLon)
+                    : null);
+
+            decimal resolvedDistanceKm = matchedCache?.DistanceKm is > 0m and var ck
+                ? ck
+                : primaryAudit.RouteDistanceKm > 0m
+                    ? primaryAudit.RouteDistanceKm
+                    : Math.Max(8.0m, CalculateRoadDistanceKm(resolvedOrigLat, resolvedOrigLon, resolvedDestLat, resolvedDestLon));
+
+            var routeCache = new RouteDistanceCacheDto(
+                OriginCep: origCep,
+                OriginIbgeCode: originIbge,
+                DestinationCep: destCep,
+                DestinationIbgeCode: destIbge,
+                OriginLat: resolvedOrigLat,
+                OriginLon: resolvedOrigLon,
+                DestinationLat: resolvedDestLat,
+                DestinationLon: resolvedDestLon,
+                DistanceKm: resolvedDistanceKm,
+                Source: matchedCache?.Source ?? "IBGE_CEP",
+                CreatedAt: matchedCache?.CreatedAt ?? DateTime.UtcNow);
 
             var allBlockAuditItems = blockAuditRows
                 .SelectMany(a => a.Items)
@@ -914,14 +959,52 @@ public sealed partial class CarbonApplicationService(
             ));
         }
 
+        // Resumo global do lote auditado (mantém os 4 KPIs superiores estáveis mesmo ao filtrar apenas divergentes)
+        var globalUnbackedRows = rows
+            .Where(r => r.Falhas.Any(f => f.Severidade is "CRITICA" or "ALTA"))
+            .ToList();
+        int globalComSuspeitaCount = rows.Count(r => r.Status != "OK" || r.Falhas.Count > 0);
+        int globalScoreMedio = rows.Count > 0
+            ? (int)Math.Round(rows.Average(r => r.Score))
+            : 100;
+
+        var resumo = new ReturnAuditSummaryDto(
+            TotalAuditadas: rows.Count,
+            ValorDevolvidoSemLastroBrl: Math.Round(globalUnbackedRows.Sum(r => r.Valor), 2),
+            DevolucoesSemLastroCount: globalUnbackedRows.Count,
+            PercentualComSuspeita: rows.Count > 0
+                ? Math.Round((decimal)globalComSuspeitaCount / rows.Count * 100m, 1)
+                : 0m,
+            ScoreMedio: globalScoreMedio
+        );
+
         // Filtros
         IEnumerable<ReturnAuditRowDto> filtered = rows;
+        bool sortByPriorityImpact = false;
 
         if (!string.IsNullOrWhiteSpace(query.Severidade) &&
             !query.Severidade.Equals("ALL", StringComparison.OrdinalIgnoreCase))
         {
             var sev = query.Severidade.Trim().ToUpperInvariant();
-            filtered = filtered.Where(r => r.Falhas.Any(f => f.Severidade.Equals(sev, StringComparison.OrdinalIgnoreCase)));
+            if (sev is "DIVERGENTE" or "COM_FALHA" or "ALERTA")
+            {
+                filtered = filtered.Where(r => r.Falhas.Count > 0 || !r.Status.Equals("OK", StringComparison.OrdinalIgnoreCase));
+                sortByPriorityImpact = true;
+            }
+            else if (sev is "SEM_LASTRO" or "GLOSA")
+            {
+                filtered = filtered.Where(r => r.Falhas.Any(f => f.Severidade is "CRITICA" or "ALTA"));
+                sortByPriorityImpact = true;
+            }
+            else if (sev is "OK" or "CONCILIADA")
+            {
+                filtered = filtered.Where(r => r.Falhas.Count == 0 && r.Status.Equals("OK", StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                filtered = filtered.Where(r => r.Falhas.Any(f => f.Severidade.Equals(sev, StringComparison.OrdinalIgnoreCase)));
+                sortByPriorityImpact = true;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(query.Regra) &&
@@ -929,6 +1012,7 @@ public sealed partial class CarbonApplicationService(
         {
             var reg = query.Regra.Trim().ToUpperInvariant();
             filtered = filtered.Where(r => r.Falhas.Any(f => f.Regra.StartsWith(reg, StringComparison.OrdinalIgnoreCase)));
+            sortByPriorityImpact = true;
         }
 
         if (!string.IsNullOrWhiteSpace(query.ClienteCod) &&
@@ -962,28 +1046,16 @@ public sealed partial class CarbonApplicationService(
                 r.ItemNome.Contains(q, StringComparison.OrdinalIgnoreCase));
         }
 
+        if (sortByPriorityImpact)
+        {
+            filtered = filtered
+                .OrderBy(r => r.Score)
+                .ThenByDescending(r => r.Valor);
+        }
+
         var filteredList = filtered.ToList();
         int totalCount = filteredList.Count;
         int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling(totalCount / (double)pageSize);
-
-        var unbackedRows = filteredList
-            .Where(r => r.Falhas.Any(f => f.Severidade is "CRITICA" or "ALTA"))
-            .ToList();
-
-        int comSuspeitaCount = filteredList.Count(r => r.Status != "OK");
-        int scoreMedio = totalCount > 0
-            ? (int)Math.Round(filteredList.Average(r => r.Score))
-            : 100;
-
-        var resumo = new ReturnAuditSummaryDto(
-            TotalAuditadas: totalCount,
-            ValorDevolvidoSemLastroBrl: Math.Round(unbackedRows.Sum(r => r.Valor), 2),
-            DevolucoesSemLastroCount: unbackedRows.Count,
-            PercentualComSuspeita: totalCount > 0
-                ? Math.Round((decimal)comSuspeitaCount / totalCount * 100m, 1)
-                : 0m,
-            ScoreMedio: scoreMedio
-        );
 
         var pagedItems = filteredList
             .Skip((page - 1) * pageSize)
@@ -1701,6 +1773,8 @@ public sealed partial class CarbonApplicationService(
                 DestCMun = x.Dest != null ? x.Dest.CMun : null,
                 DestXMun = x.Dest != null ? x.Dest.XMun : null,
                 DestUf = x.Dest != null ? x.Dest.UF : null,
+                DestCep = x.Dest != null ? x.Dest.CEP : null,
+                EmitCep = x.Emit.CEP,
                 Itens = x.Itens
                     .OrderBy(i => i.NItem)
                     .Select(i => new
@@ -1719,8 +1793,8 @@ public sealed partial class CarbonApplicationService(
         if (nfe is null)
             return null;
 
-        var origIbge = nfe.EmitCMun ?? "3550308";
-        var destIbge = nfe.DestCMun ?? "3509502";
+        var origIbge = FirstValidIbge(nfe.EmitCMun) ?? "3550308";
+        var destIbge = FirstValidIbge(nfe.DestCMun) ?? origIbge;
 
         var routeCache = await dbContext.RouteDistanceCache
             .AsNoTracking()
@@ -1728,15 +1802,27 @@ public sealed partial class CarbonApplicationService(
                         (r.OriginIbgeCode == destIbge && r.DestinationIbgeCode == origIbge))
             .Select(r => new
             {
+                r.OriginIbgeCode,
+                r.DestinationIbgeCode,
+                r.OriginLat,
+                r.OriginLon,
                 r.DestinationLat,
                 r.DestinationLon,
                 r.DistanceKm
             })
             .FirstOrDefaultAsync(ct);
 
-        double destLat = routeCache?.DestinationLat ?? -22.9099;
-        double destLon = routeCache?.DestinationLon ?? -47.0626;
-        decimal distanceKm = routeCache?.DistanceKm ?? 98.4m;
+        bool reversed = routeCache is not null &&
+                        origIbge != destIbge &&
+                        routeCache.OriginIbgeCode == destIbge;
+
+        var (origLat, origLon) = ResolveCoordinatesWithCepRefinement(origIbge, nfe.EmitCep);
+        var (destLat, destLon) = ResolveCoordinatesWithCepRefinement(
+            destIbge,
+            nfe.DestCep,
+            fallbackLat: routeCache is not null ? (reversed ? routeCache.OriginLat : routeCache.DestinationLat) : null,
+            fallbackLon: routeCache is not null ? (reversed ? routeCache.OriginLon : routeCache.DestinationLon) : null);
+        decimal distanceKm = routeCache?.DistanceKm ?? Math.Max(8.0m, CalculateRoadDistanceKm(origLat, origLon, destLat, destLon));
 
         string serie = accessKey44.Length >= 25 ? accessKey44[22..25] : "001";
         string formattedNumber = nfe.NNF.ToString("D9");
@@ -1817,8 +1903,8 @@ public sealed partial class CarbonApplicationService(
         decimal refrigTruckFactor = transportFactors.GetValueOrDefault("REFRIGERATED_TRUCK", 0.21m);
         decimal dryTruckFactor = transportFactors.GetValueOrDefault("DRY_TRUCK", 0.13m);
 
-        string origIbge = saleNfe?.Emit.CMun ?? "3550308";
-        string destIbge = saleNfe?.Dest?.CMun ?? "3509502";
+        string origIbge = FirstValidIbge(saleNfe?.Emit.CMun) ?? "3550308";
+        string destIbge = FirstValidIbge(saleNfe?.Dest?.CMun) ?? origIbge;
 
         var routeCache = await dbContext.RouteDistanceCache
             .AsNoTracking()
@@ -1826,9 +1912,17 @@ public sealed partial class CarbonApplicationService(
                 (r.OriginIbgeCode == origIbge && r.DestinationIbgeCode == destIbge) ||
                 (r.OriginIbgeCode == destIbge && r.DestinationIbgeCode == origIbge), ct);
 
-        double docaLat = routeCache?.DestinationLat ?? -22.9099;
-        double docaLon = routeCache?.DestinationLon ?? -47.0626;
-        decimal routeDistanceKm = routeCache?.DistanceKm ?? 98.4m;
+        bool reversed = routeCache is not null &&
+                        origIbge != destIbge &&
+                        routeCache.OriginIbgeCode == destIbge;
+
+        var (origLat, origLon) = ResolveCoordinatesWithCepRefinement(origIbge, saleNfe?.Emit.CEP);
+        var (docaLat, docaLon) = ResolveCoordinatesWithCepRefinement(
+            destIbge,
+            saleNfe?.Dest?.CEP,
+            fallbackLat: routeCache is not null ? (reversed ? routeCache.OriginLat : routeCache.DestinationLat) : null,
+            fallbackLon: routeCache is not null ? (reversed ? routeCache.OriginLon : routeCache.DestinationLon) : null);
+        decimal routeDistanceKm = routeCache?.DistanceKm ?? Math.Max(8.0m, CalculateRoadDistanceKm(origLat, origLon, docaLat, docaLon));
 
         // Verifica se já existe bloco para esta NF-e Pai ou cria um novo
         var existingBlockId = await dbContext.AuditEntities
@@ -3351,6 +3445,82 @@ public sealed partial class CarbonApplicationService(
                    Math.Sin(dLon / 2.0) * Math.Sin(dLon / 2.0);
         double linearKm = R * 2.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
         return Math.Round((decimal)(linearKm * 1.28), 1);
+    }
+
+    private static string? FirstValidIbge(params string?[] candidates)
+    {
+        foreach (var cand in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(cand)) continue;
+            var digits = OnlyDigits(cand);
+            if (digits.Length == 7)
+                return digits;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Resolve coordenadas geográficas reais da loja ou CD a partir do código IBGE municipal (catálogo de 5.570 municípios)
+    /// e refina por sub-região de CEP dos Correios nas capitais/metrópoles (ex.: Rio de Janeiro e São Paulo),
+    /// posicionando lojas da Zona Sul, Barra, Tijuca, Zona Norte, Zona Oeste, Niterói etc. em seus respectivos bairros!
+    /// </summary>
+    private static (double Lat, double Lon) ResolveCoordinatesWithCepRefinement(
+        string? ibgeCode,
+        string? cep,
+        double? fallbackLat = null,
+        double? fallbackLon = null)
+    {
+        var cepDigits = OnlyDigits(cep);
+        if (cepDigits.Length == 8 && int.TryParse(cepDigits[..5], NumberStyles.None, CultureInfo.InvariantCulture, out var cep5))
+        {
+            var cleanIbge = OnlyDigits(ibgeCode);
+            // Refinamento intraurbano por faixa postal oficial dos Correios — Rio de Janeiro (3304557)
+            if (cleanIbge == "3304557" || (string.IsNullOrEmpty(cleanIbge) && cep5 is >= 20000 and <= 23799))
+            {
+                if (cep5 is >= 20000 and <= 20299) return (-22.9068, -43.1829); // Centro / Lapa / Santa Teresa / Cidade Nova
+                if (cep5 is >= 20300 and <= 20599) return (-22.9248, -43.2325); // Tijuca / Maracanã / Vila Isabel / Grajaú
+                if (cep5 is >= 20700 and <= 20999) return (-22.8935, -43.2795); // Méier / Engenho de Dentro / São Cristóvão / Cachambi
+                if (cep5 is >= 21000 and <= 21499) return (-22.8435, -43.2845); // Bonsucesso / Ramos / Penha / Olaria
+                if (cep5 is >= 21500 and <= 21699) return (-22.8285, -43.3410); // Madureira / Irajá / Rocha Miranda / Pavuna
+                if (cep5 is >= 21700 and <= 21899) return (-22.8755, -43.4650); // Realengo / Padre Miguel / Bangu
+                if (cep5 is >= 21900 and <= 21999) return (-22.8085, -43.2050); // Ilha do Governador
+                if (cep5 is >= 22000 and <= 22299) return (-22.9565, -43.1835); // Copacabana / Leme / Botafogo / Flamengo / Laranjeiras
+                if (cep5 is >= 22400 and <= 22599) return (-22.9815, -43.2135); // Ipanema / Leblon / Lagoa / Gávea / Jardim Botânico
+                if (cep5 is >= 22600 and <= 22699) return (-23.0005, -43.3520); // Barra da Tijuca / São Conrado / Joá
+                if (cep5 is >= 22700 and <= 22789) return (-22.9385, -43.3620); // Jacarepaguá / Freguesia / Taquara / Pechincha
+                if (cep5 is >= 22790 and <= 22799) return (-23.0185, -43.4620); // Recreio dos Bandeirantes / Vargem Grande
+                if (cep5 is >= 23000 and <= 23099) return (-22.9028, -43.5592); // Campo Grande
+                if (cep5 is >= 23500 and <= 23599) return (-22.9180, -43.6845); // Santa Cruz / Sepetiba
+            }
+            // Niterói (3303302)
+            else if (cleanIbge == "3303302" || (string.IsNullOrEmpty(cleanIbge) && cep5 is >= 24000 and <= 24399))
+            {
+                if (cep5 is >= 24000 and <= 24079) return (-22.8905, -43.1235); // Centro
+                if (cep5 is >= 24200 and <= 24249) return (-22.9045, -43.1065); // Icaraí / Santa Rosa
+                if (cep5 is >= 24300 and <= 24359) return (-22.9410, -43.0480); // Região Oceânica / Itaipu / Piratininga
+            }
+            // São Paulo Capital (3550308)
+            else if (cleanIbge == "3550308" || (string.IsNullOrEmpty(cleanIbge) && cep5 is >= 1000 and <= 5999))
+            {
+                if (cep5 is >= 1000 and <= 1599) return (-23.5505, -46.6333); // Centro / Bela Vista / Consolação
+                if (cep5 is >= 2000 and <= 2999) return (-23.4950, -46.6250); // Zona Norte / Santana
+                if (cep5 is >= 3000 and <= 3999) return (-23.5450, -46.5600); // Zona Leste / Mooca / Tatuapé
+                if (cep5 is >= 4000 and <= 4999) return (-23.6200, -46.6550); // Zona Sul / Vila Mariana / Santo Amaro
+                if (cep5 is >= 5000 and <= 5899) return (-23.5364, -46.7260); // Zona Oeste / Pinheiros / Lapa / Vila Leopoldina
+            }
+        }
+
+        if (IbgeMunicipalityCatalog.TryGetByCode(ibgeCode, out var mun))
+        {
+            return (mun.Latitude, mun.Longitude);
+        }
+
+        if (fallbackLat.HasValue && fallbackLon.HasValue && (Math.Abs(fallbackLat.Value) > 0.01 || Math.Abs(fallbackLon.Value) > 0.01))
+        {
+            return (fallbackLat.Value, fallbackLon.Value);
+        }
+
+        return (-23.5329, -46.7361);
     }
 
     private static string ResolveMunicipalityName(string? ibge)

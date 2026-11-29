@@ -45,6 +45,7 @@ import {
 import {
   buildAuditRecordsFromApi,
   buildCausesBreakdownFromBlocks,
+  buildHeadquartersFromLineageBlocks,
   buildIncidentsFromLineageBlocks,
   buildKpisFromApi,
   buildMonthlyTrendFromBlocks,
@@ -144,6 +145,7 @@ export function App() {
   const [supplierTableFilterId, setSupplierTableFilterId] = useState<
     string | null
   >(null);
+  const [auditFocusDivergences, setAuditFocusDivergences] = useState(false);
   const [toast, setToast] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -299,6 +301,11 @@ export function App() {
     const extras = apiLiveIncidents.filter((i) => !seen.has(i.id));
     return [...extras, ...fromBlocks];
   }, [isApiMode, mockIncidents, apiBlocks, apiLiveIncidents]);
+
+  const currentHeadquarters = useMemo(
+    () => (isApiMode ? buildHeadquartersFromLineageBlocks(apiBlocks) : null),
+    [isApiMode, apiBlocks]
+  );
 
   const currentSuppliers: SupplierNode[] = useMemo(() => {
     if (isApiMode) {
@@ -838,7 +845,10 @@ export function App() {
                       activeScenarios.length + mitigatedCount
                     }
                     loading={isApiMode && apiLoading}
-                    onOpenIntegrityAudit={() => setActiveTab('audit')}
+                    onOpenIntegrityAudit={() => {
+                      setAuditFocusDivergences(true);
+                      setActiveTab('audit');
+                    }}
                   />
                   <CriticalIncidentsQueue
                     incidents={incidents}
@@ -849,7 +859,10 @@ export function App() {
                   <ClientProfitabilityCard
                     blocks={isApiMode ? apiBlocks : FISCAL_LINEAGE_BLOCKS}
                     loading={isApiMode && apiLoading}
-                    onInspectClientAudit={() => setActiveTab('audit')}
+                    onInspectClientAudit={() => {
+                      setAuditFocusDivergences(true);
+                      setActiveTab('audit');
+                    }}
                   />
                   <ExecutiveRoiCalculator kpis={kpiSummary} />
                   <AnalyticsCharts
@@ -882,6 +895,7 @@ export function App() {
                   <div className="xl:col-span-8 min-h-[520px] flex flex-col">
                     <CarbonMap
                       suppliers={currentSuppliers}
+                      headquarters={currentHeadquarters}
                       selectedSupplierId={selectedSupplierId}
                       externalTempC={dockTempOverrideC}
                       onSelectSupplier={(sup) =>
@@ -1039,23 +1053,38 @@ export function App() {
                 <FiscalLineageView
                   supplierFilterId={supplierTableFilterId}
                   onClearSupplierFilter={() => setSupplierTableFilterId(null)}
+                  initialOnlyDivergent={auditFocusDivergences}
+                  onConsumeInitialOnlyDivergent={() =>
+                    setAuditFocusDivergences(false)
+                  }
                   onOpenRescueMapForBlock={(blk, tempC) => {
                     setDockTempOverrideC(tempC);
+                    const cleanDestCnpj = (
+                      blk.parentSaleNfe.dest.cnpjCpf ||
+                      blk.returnNfes[0]?.emit.cnpjCpf ||
+                      ''
+                    ).replace(/\D/g, '');
                     const destCity = (
                       blk.parentSaleNfe.dest.xMun ||
                       blk.auditDocument.destinationMunName ||
                       ''
                     ).toLowerCase();
                     const matchSup =
+                      currentSuppliers.find(
+                        (s) =>
+                          cleanDestCnpj.length > 0 &&
+                          s.cnpj.replace(/\D/g, '') === cleanDestCnpj
+                      ) ??
                       currentSuppliers.find((s) =>
                         destCity.includes(s.cidade.toLowerCase())
-                      ) ?? currentSuppliers[0];
+                      ) ??
+                      currentSuppliers[0];
                     if (matchSup) {
                       setSelectedSupplierId(matchSup.id);
                     }
                     setActiveTab('map');
                     showToast(
-                      `Mapa aberto com temperatura real da doca (${tempC.toFixed(1)}°C).`
+                      `Mapa aberto na doca de ${matchSup?.razaoSocial ?? 'destino'} (${tempC.toFixed(1)}°C).`
                     );
                   }}
                 />

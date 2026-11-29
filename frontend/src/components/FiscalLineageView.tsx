@@ -52,10 +52,11 @@ import {
   Nfe55EntityDto,
   FiscalLineageBlock,
 } from '@/types/efEntities';
-import { Devolucao, SeveridadeFalha } from '@/types/carbon';
+import { Devolucao } from '@/types/carbon';
 import {
   listarMatrizDevolucoes,
   ResumoAuditoriaIntegridade,
+  SeveridadeFiltroAuditoria,
   carbonEventBus,
   listarLineageBlocks,
   atualizarDestinoAuditItem,
@@ -135,9 +136,60 @@ function getRectBorderPoint(
   return { x: sx + dx * scale, y: sy + dy * scale };
 }
 
+export type BlockDivergenceFilter =
+  | 'ALL'
+  | 'DIVERGENT'
+  | 'GLOSA'
+  | 'QTY'
+  | 'PRICE'
+  | 'ORPHAN'
+  | 'OK';
+
+export type ItemTableFilter = 'ALL' | 'DIVERGENT' | 'OK';
+
+function isAuditItemDivergent(item: AuditItemEntityDto): boolean {
+  return (
+    item.discrepancyFlags.some((f) => f !== 'None') ||
+    Math.abs(item.unitPriceDifference) > 0.03
+  );
+}
+
+function getBlockDivergentItemsCount(blk: FiscalLineageBlock): number {
+  return blk.auditDocument.items.filter(isAuditItemDivergent).length;
+}
+
+function hasBlockFinancialGlosa(blk: FiscalLineageBlock): boolean {
+  if (blk.auditDocument.unbackedReturnValueBrl > 0) return true;
+  if (blk.auditDocument.latestDockCheckin?.physicalStatus === 'NO_PHYSICAL_ENTRY') {
+    return true;
+  }
+  return blk.auditDocument.items.some((i) =>
+    i.discrepancyFlags.some(
+      (f) =>
+        f === 'QuantityExceeded' ||
+        f === 'UnitPriceDivergence' ||
+        f === 'OrphanItem' ||
+        f === 'BranchDifferent'
+    )
+  );
+}
+
+function hasBlockAnyDivergence(blk: FiscalLineageBlock): boolean {
+  if (hasBlockFinancialGlosa(blk)) return true;
+  if (getBlockDivergentItemsCount(blk) > 0) return true;
+  if (blk.returnNfes.length > 0 && blk.auditDocument.integrityScore < 100) {
+    return true;
+  }
+  const isMissingParent =
+    blk.parentSaleNfe.id === '00000000-0000-0000-0000-000000000000';
+  return isMissingParent && blk.returnNfes.length > 0;
+}
+
 export interface FiscalLineageViewProps {
   supplierFilterId?: string | null;
   onClearSupplierFilter?: () => void;
+  initialOnlyDivergent?: boolean;
+  onConsumeInitialOnlyDivergent?: () => void;
   onOpenRescueMapForBlock?: (block: FiscalLineageBlock, tempC: number) => void;
 }
 
@@ -151,6 +203,8 @@ const SUPPLIER_ID_TO_CLIENT_COD: Record<string, string> = {
 export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
   supplierFilterId,
   onClearSupplierFilter,
+  initialOnlyDivergent = false,
+  onConsumeInitialOnlyDivergent,
   onOpenRescueMapForBlock,
 }) => {
   const [subView, setSubView] = useState<'LINEAGE_GRAPH' | 'TABLE_60'>(
@@ -196,7 +250,15 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showExtraFilters, setShowExtraFilters] = useState(false);
 
-  const [sevFilter, setSevFilter] = useState<'ALL' | SeveridadeFalha>('ALL');
+  const [sevFilter, setSevFilter] = useState<SeveridadeFiltroAuditoria>(() =>
+    initialOnlyDivergent ? 'DIVERGENTE' : 'ALL'
+  );
+  const [blockFilterMode, setBlockFilterMode] =
+    useState<BlockDivergenceFilter>(() =>
+      initialOnlyDivergent ? 'DIVERGENT' : 'ALL'
+    );
+  const [itemTableFilter, setItemTableFilter] =
+    useState<ItemTableFilter>('ALL');
   const [regraFilter, setRegraFilter] = useState<string>('ALL');
   const [clienteFilter, setClienteFilter] = useState<string>('ALL');
   const [valorMinFilter, setValorMinFilter] = useState<string>('');
@@ -209,13 +271,115 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
     useState<LegalActionPayload | null>(null);
   const [dockCheckinOpen, setDockCheckinOpen] = useState(false);
 
+  useEffect(() => {
+    if (initialOnlyDivergent) {
+      setBlockFilterMode('DIVERGENT');
+      setSevFilter('DIVERGENTE');
+      setItemTableFilter('DIVERGENT');
+      setPage(1);
+      onConsumeInitialOnlyDivergent?.();
+    }
+  }, [initialOnlyDivergent, onConsumeInitialOnlyDivergent]);
+
+  const divergentBlocksCount = useMemo(
+    () => blocks.filter(hasBlockAnyDivergence).length,
+    [blocks]
+  );
+
+  const glosaBlocksCount = useMemo(
+    () => blocks.filter(hasBlockFinancialGlosa).length,
+    [blocks]
+  );
+
+  const filteredBlocks = useMemo(() => {
+    const matches = blocks.filter((blk) => {
+      switch (blockFilterMode) {
+        case 'DIVERGENT':
+          return hasBlockAnyDivergence(blk);
+        case 'GLOSA':
+          return hasBlockFinancialGlosa(blk);
+        case 'QTY':
+          return blk.auditDocument.items.some((i) =>
+            i.discrepancyFlags.includes('QuantityExceeded')
+          );
+        case 'PRICE':
+          return blk.auditDocument.items.some(
+            (i) =>
+              i.discrepancyFlags.includes('UnitPriceDivergence') ||
+              Math.abs(i.unitPriceDifference) > 0.03
+          );
+        case 'ORPHAN':
+          return (
+            (blk.parentSaleNfe.id === '00000000-0000-0000-0000-000000000000' &&
+              blk.returnNfes.length > 0) ||
+            blk.auditDocument.items.some((i) =>
+              i.discrepancyFlags.includes('OrphanItem')
+            )
+          );
+        case 'OK':
+          return blk.returnNfes.length > 0 && !hasBlockAnyDivergence(blk);
+        default:
+          return true;
+      }
+    });
+
+    if (
+      blockFilterMode === 'DIVERGENT' ||
+      blockFilterMode === 'GLOSA' ||
+      blockFilterMode === 'QTY' ||
+      blockFilterMode === 'PRICE' ||
+      blockFilterMode === 'ORPHAN'
+    ) {
+      return [...matches].sort(
+        (a, b) =>
+          b.auditDocument.unbackedReturnValueBrl -
+            a.auditDocument.unbackedReturnValueBrl ||
+          getBlockDivergentItemsCount(b) - getBlockDivergentItemsCount(a) ||
+          a.auditDocument.integrityScore - b.auditDocument.integrityScore
+      );
+    }
+
+    return matches;
+  }, [blocks, blockFilterMode]);
+
+  useEffect(() => {
+    if (filteredBlocks.length === 0) return;
+    if (!filteredBlocks.some((b) => b.idGuidBlockAudit === selectedBlockId)) {
+      setSelectedBlockId(filteredBlocks[0].idGuidBlockAudit);
+    }
+  }, [filteredBlocks, selectedBlockId]);
+
   const activeBlock = useMemo(
     () =>
-      blocks.find((b) => b.idGuidBlockAudit === selectedBlockId) ??
-      blocks[0] ??
+      filteredBlocks.find((b) => b.idGuidBlockAudit === selectedBlockId) ??
+      filteredBlocks[0] ??
       null,
-    [blocks, selectedBlockId]
+    [filteredBlocks, selectedBlockId]
   );
+
+  const activeBlockIndex = useMemo(() => {
+    if (!activeBlock) return -1;
+    return filteredBlocks.findIndex(
+      (b) => b.idGuidBlockAudit === activeBlock.idGuidBlockAudit
+    );
+  }, [filteredBlocks, activeBlock]);
+
+  const applyQuickDivergenceMode = (mode: 'ALL' | 'DIVERGENT' | 'GLOSA') => {
+    if (mode === 'ALL') {
+      setBlockFilterMode('ALL');
+      setSevFilter('ALL');
+      setItemTableFilter('ALL');
+    } else if (mode === 'GLOSA') {
+      setBlockFilterMode('GLOSA');
+      setSevFilter('SEM_LASTRO');
+      setItemTableFilter('DIVERGENT');
+    } else {
+      setBlockFilterMode('DIVERGENT');
+      setSevFilter('DIVERGENTE');
+      setItemTableFilter('DIVERGENT');
+    }
+    setPage(1);
+  };
 
   const buildDefaultPositions = (
     blk: FiscalLineageBlock
@@ -405,7 +569,15 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
 
   useEffect(() => {
     if (supplierFilterId) {
-      const mappedCod = SUPPLIER_ID_TO_CLIENT_COD[supplierFilterId];
+      const mappedCod =
+        SUPPLIER_ID_TO_CLIENT_COD[supplierFilterId] ??
+        (supplierFilterId.startsWith('api-sup-')
+          ? (() => {
+              const rawKey = supplierFilterId.replace('api-sup-', '');
+              const digits = rawKey.replace(/\D/g, '');
+              return digits.length >= 5 ? `CLI-${digits.slice(0, 5)}` : rawKey;
+            })()
+          : null);
       if (mappedCod) {
         setClienteFilter(mappedCod);
         setPage(1);
@@ -738,7 +910,7 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
   }, [resumoAuditoria, blocks]);
 
   const blockAutocompleteOptions = useMemo<AutocompleteOption[]>(() => {
-    return blocks.map((b) => {
+    return filteredBlocks.map((b) => {
       const isPlaceholderParent =
         b.parentSaleNfe.id === '00000000-0000-0000-0000-000000000000';
       const isCteOnlyBlock =
@@ -750,6 +922,9 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
         (s, r) => s + r.itens.reduce((a, it) => a + it.vProd, 0),
         0
       );
+      const divItemsCount = getBlockDivergentItemsCount(b);
+      const hasGlosa = hasBlockFinancialGlosa(b);
+      const hasAnyDiv = hasBlockAnyDivergence(b);
 
       const label = isCteOnlyBlock
         ? `CT-e #${b.freightCtes[0].nCT}`
@@ -757,24 +932,36 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
         ? `Dev #${b.returnNfes[0]?.nNF ?? b.parentSaleNfe.nNF}`
         : `NF Saída #${b.parentSaleNfe.nNF}`;
 
+      const returnNumbers =
+        b.returnNfes.length > 0
+          ? `Dev ${b.returnNfes.map((r) => `#${r.nNF}`).join(', ')} • `
+          : '';
+
       const subtitle = isCteOnlyBlock
         ? `${b.freightCtes[0].xMunIni} → ${b.freightCtes[0].xMunFim} • Sem NF-e de saída`
         : isPlaceholderParent
         ? `${b.returnNfes[0]?.emit.xNome || b.auditDocument.destinationMunName} • Sem NF-e de saída`
-        : `${b.auditDocument.destinationMunName} • ${b.parentSaleNfe.dest.xNome || b.parentSaleNfe.emit.xNome}`;
+        : `${returnNumbers}${b.auditDocument.destinationMunName} • ${b.parentSaleNfe.dest.xNome || b.parentSaleNfe.emit.xNome}`;
 
       const badgeText = isPlaceholderParent
         ? 'Saída ausente'
+        : hasGlosa
+        ? divItemsCount > 0
+          ? `${divItemsCount} div. • Glosa`
+          : 'Glosa'
+        : hasAnyDiv
+        ? `Alerta (${b.auditDocument.integrityScore} pts)`
         : b.returnNfes.length > 0
-        ? `${b.returnNfes.length} dev.`
+        ? 'Conciliado'
         : 'Sem dev.';
 
-      const badgeVariant: AutocompleteOption['badgeVariant'] =
-        isPlaceholderParent
-          ? 'amber'
-          : b.returnNfes.length > 0
-          ? 'crimson'
-          : 'emerald';
+      const badgeVariant: AutocompleteOption['badgeVariant'] = hasGlosa
+        ? 'crimson'
+        : isPlaceholderParent || hasAnyDiv
+        ? 'amber'
+        : b.returnNfes.length > 0
+        ? 'emerald'
+        : 'slate';
 
       const searchText = [
         b.parentSaleNfe.nNF,
@@ -797,15 +984,17 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
         badgeText,
         badgeVariant,
         metaRight:
-          parentVal > 0
-            ? formatCurrency(parentVal)
+          b.auditDocument.unbackedReturnValueBrl > 0
+            ? formatCurrency(b.auditDocument.unbackedReturnValueBrl)
             : returnVal > 0
             ? formatCurrency(returnVal)
+            : parentVal > 0
+            ? formatCurrency(parentVal)
             : undefined,
         searchText,
       };
     });
-  }, [blocks]);
+  }, [filteredBlocks]);
 
   const tableAutocompleteOptions = useMemo<AutocompleteOption[]>(() => {
     const map = new Map<string, AutocompleteOption>();
@@ -875,17 +1064,52 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
 
       {/* 4 KPIs de Integridade */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card className="p-4">
+        <Card
+          role="button"
+          tabIndex={0}
+          onClick={() =>
+            applyQuickDivergenceMode(
+              blockFilterMode === 'ALL' && sevFilter === 'ALL'
+                ? 'DIVERGENT'
+                : 'ALL'
+            )
+          }
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              applyQuickDivergenceMode(
+                blockFilterMode === 'ALL' && sevFilter === 'ALL'
+                  ? 'DIVERGENT'
+                  : 'ALL'
+              );
+            }
+          }}
+          className={`p-4 cursor-pointer transition-all ${
+            blockFilterMode !== 'ALL' || sevFilter !== 'ALL'
+              ? 'ring-2 ring-crimson-600 dark:ring-red-500 bg-crimson-50/40 dark:bg-red-950/30 border-crimson-300 dark:border-red-800'
+              : 'hover:border-crimson-300 dark:hover:border-red-800/70'
+          }`}
+          title="Clique para filtrar imediatamente apenas as notas com divergência"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Valor com Divergência</span>
+            <span className="font-semibold text-crimson-800 dark:text-red-300">
+              Valor com Divergência
+            </span>
             <ShieldAlert className="h-4 w-4 text-crimson-600 dark:text-red-400" />
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-crimson-700 dark:text-red-400">
             {formatCurrency(effectiveSemLastroBrl)}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            {resumoAuditoria?.devolucoesSemLastroCount ?? 0} nota(s) com alerta
-            grave
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between gap-1">
+            <span>
+              {resumoAuditoria?.devolucoesSemLastroCount ?? glosaBlocksCount}{' '}
+              nota(s) c/ glosa
+            </span>
+            <span className="font-semibold text-crimson-700 dark:text-red-400 underline">
+              {blockFilterMode !== 'ALL' || sevFilter !== 'ALL'
+                ? 'Ver todas'
+                : 'Filtrar agora →'}
+            </span>
           </p>
         </Card>
 
@@ -932,51 +1156,161 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
         </Card>
       </div>
 
-      {/* Alternador de Visão */}
-      <Card className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSubView('LINEAGE_GRAPH')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              subView === 'LINEAGE_GRAPH'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-            }`}
-          >
-            <GitFork className="h-3.5 w-3.5" />
-            Quadro Interativo ({blocks.length})
-          </button>
+      {/* Alternador de Visão + Ataque Rápido às Divergências */}
+      <Card className="p-3.5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSubView('LINEAGE_GRAPH')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                subView === 'LINEAGE_GRAPH'
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+              }`}
+            >
+              <GitFork className="h-3.5 w-3.5" />
+              Quadro Interativo ({filteredBlocks.length}/{blocks.length})
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setSubView('TABLE_60')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              subView === 'TABLE_60'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-            }`}
-          >
-            <FileWarning className="h-3.5 w-3.5" />
-            Tabela de Integridade ({totalCount})
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setSubView('TABLE_60')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                subView === 'TABLE_60'
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+              }`}
+            >
+              <FileWarning className="h-3.5 w-3.5" />
+              Tabela de Integridade ({totalCount})
+            </button>
 
-        {subView === 'LINEAGE_GRAPH' && blocks.length > 0 && (
-          <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[320px] md:min-w-[380px]">
-            <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
-              Buscar nota:
-            </span>
-            <NoteAutocomplete
-              options={blockAutocompleteOptions}
-              selectedId={selectedBlockId}
-              onSelect={(opt) => setSelectedBlockId(opt.id)}
-              placeholder="Digite nº da NF-e, CT-e, chave, cliente ou cidade..."
-              ariaLabel="Buscar e selecionar bloco fiscal"
-              className="flex-1"
-            />
+            <span className="hidden sm:inline-block h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+
+            {/* Pílulas de 1 clique para atacar diretamente os problemas */}
+            <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-0.5 gap-0.5">
+              <button
+                type="button"
+                onClick={() => applyQuickDivergenceMode('ALL')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  blockFilterMode === 'ALL' && sevFilter === 'ALL'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Todas ({blocks.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickDivergenceMode('DIVERGENT')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  blockFilterMode === 'DIVERGENT' || sevFilter === 'DIVERGENTE'
+                    ? 'bg-crimson-600 text-white shadow-sm'
+                    : 'text-crimson-700 dark:text-red-400 hover:bg-crimson-50 dark:hover:bg-red-950/40'
+                }`}
+              >
+                <AlertTriangle className="h-3 w-3" />
+                Só Divergentes ({divergentBlocksCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickDivergenceMode('GLOSA')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  blockFilterMode === 'GLOSA' || sevFilter === 'SEM_LASTRO'
+                    ? 'bg-crimson-700 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-crimson-700 dark:hover:text-red-300'
+                }`}
+                title="Apenas notas com valor contestável / cobrança indevida (R04, R06, R12 ou Item Órfão)"
+              >
+                <ShieldAlert className="h-3 w-3" />
+                Glosa R$ ({glosaBlocksCount})
+              </button>
+            </div>
           </div>
-        )}
+
+          {subView === 'LINEAGE_GRAPH' && blocks.length > 0 && (
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full lg:w-auto">
+              <select
+                value={blockFilterMode}
+                onChange={(e) => {
+                  const next = e.target.value as BlockDivergenceFilter;
+                  setBlockFilterMode(next);
+                  setItemTableFilter(
+                    next === 'ALL' || next === 'OK' ? 'ALL' : 'DIVERGENT'
+                  );
+                }}
+                aria-label="Filtrar blocos por tipo de divergência"
+                className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+              >
+                <option value="ALL">Filtro: Todos os blocos ({blocks.length})</option>
+                <option value="DIVERGENT">
+                  Com qualquer divergência ({divergentBlocksCount})
+                </option>
+                <option value="GLOSA">
+                  Com Glosa Financeira ({glosaBlocksCount})
+                </option>
+                <option value="QTY">Qtd / Acumulado &gt; Vendido (R04)</option>
+                <option value="PRICE">Preço Divergente (R06)</option>
+                <option value="ORPHAN">Item Órfão / Saída Ausente</option>
+                <option value="OK">Somente 100% Conciliados</option>
+              </select>
+
+              <NoteAutocomplete
+                options={blockAutocompleteOptions}
+                selectedId={selectedBlockId}
+                onSelect={(opt) => setSelectedBlockId(opt.id)}
+                placeholder="Nº NF-e, chave, cliente ou produto..."
+                ariaLabel="Buscar e selecionar bloco fiscal"
+                className="flex-1 min-w-[230px] md:min-w-[290px]"
+              />
+
+              {filteredBlocks.length > 1 && (
+                <div
+                  className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 shrink-0"
+                  title="Navegar rapidamente entre as notas filtradas"
+                >
+                  <button
+                    type="button"
+                    disabled={activeBlockIndex <= 0}
+                    onClick={() => {
+                      if (activeBlockIndex > 0) {
+                        setSelectedBlockId(
+                          filteredBlocks[activeBlockIndex - 1].idGuidBlockAudit
+                        );
+                      }
+                    }}
+                    aria-label="Nota anterior"
+                    className="p-1.5 rounded hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="font-mono text-[11px] px-2 text-slate-600 dark:text-slate-300">
+                    {activeBlockIndex + 1}/{filteredBlocks.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={
+                      activeBlockIndex < 0 ||
+                      activeBlockIndex >= filteredBlocks.length - 1
+                    }
+                    onClick={() => {
+                      if (activeBlockIndex < filteredBlocks.length - 1) {
+                        setSelectedBlockId(
+                          filteredBlocks[activeBlockIndex + 1].idGuidBlockAudit
+                        );
+                      }
+                    }}
+                    aria-label="Próxima nota"
+                    className="p-1.5 rounded hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </Card>
 
       {/* MODO 1: QUADRO INTERATIVO */}
@@ -987,6 +1321,21 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
               variant="loading"
               title="Carregando cadeia documental..."
               description="Consultando /api/v1/audits/lineage-blocks."
+            />
+          ) : blocks.length > 0 && !activeBlock ? (
+            <StatePanel
+              variant="empty"
+              title="Nenhuma nota encontrada para este filtro de divergência"
+              description="Não há blocos que se encaixem no filtro selecionado no momento."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => applyQuickDivergenceMode('ALL')}
+                >
+                  Mostrar todas as notas ({blocks.length})
+                </Button>
+              }
             />
           ) : !activeBlock ? (
             <StatePanel
@@ -1529,15 +1878,84 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
               </div>
 
               {/* Tabela de Conciliação de Itens */}
+              {(() => {
+                const allItems = activeBlock.auditDocument.items;
+                const divItemsCount = allItems.filter(isAuditItemDivergent).length;
+                const okItemsCount = allItems.length - divItemsCount;
+                const displayedItems = allItems.filter((it) => {
+                  if (itemTableFilter === 'DIVERGENT') {
+                    return isAuditItemDivergent(it);
+                  }
+                  if (itemTableFilter === 'OK') {
+                    return !isAuditItemDivergent(it);
+                  }
+                  return true;
+                });
+
+                return (
               <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Conciliação dos Itens ({activeBlock.auditDocument.items.length})
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Conciliação dos Itens ({displayedItems.length} de {allItems.length})
+                  </div>
+
+                  {allItems.length > 0 && (
+                    <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 gap-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setItemTableFilter('ALL')}
+                        className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ${
+                          itemTableFilter === 'ALL'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        Todos ({allItems.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setItemTableFilter('DIVERGENT')}
+                        className={`px-2.5 py-1 rounded font-semibold cursor-pointer transition-colors ${
+                          itemTableFilter === 'DIVERGENT'
+                            ? 'bg-crimson-600 text-white shadow-sm'
+                            : 'text-crimson-700 dark:text-red-400 hover:bg-crimson-50 dark:hover:bg-red-950/40'
+                        }`}
+                      >
+                        Só Divergentes ({divItemsCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setItemTableFilter('OK')}
+                        className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ${
+                          itemTableFilter === 'OK'
+                            ? 'bg-emerald-700 text-white shadow-sm'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400'
+                        }`}
+                      >
+                        Conciliados ({okItemsCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {activeBlock.auditDocument.items.length === 0 ? (
+                {allItems.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
                     Nenhum item de auditoria vinculado a este bloco.
                   </p>
+                ) : displayedItems.length === 0 ? (
+                  <div className="py-5 text-center space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Nenhum item deste bloco possui divergência ({allItems.length}{' '}
+                      item(ns) 100% conciliado(s)).
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setItemTableFilter('ALL')}
+                    >
+                      Mostrar todos os itens ({allItems.length})
+                    </Button>
+                  </div>
                 ) : (
                   <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                     <table className="w-full text-left border-collapse text-xs">
@@ -1556,7 +1974,7 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {activeBlock.auditDocument.items.map((item) => {
+                        {displayedItems.map((item) => {
                           const isCumulativeOnlyExceed =
                             item.discrepancyFlags.includes('QuantityExceeded') &&
                             item.soldWeightKg > 0 &&
@@ -1710,6 +2128,8 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                   </div>
                 )}
               </div>
+                );
+              })()}
             </Card>
           )}
         </div>
@@ -1752,17 +2172,24 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                 <select
                   value={sevFilter}
                   onChange={(e) => {
-                    setSevFilter(e.target.value as 'ALL' | SeveridadeFalha);
+                    setSevFilter(e.target.value as SeveridadeFiltroAuditoria);
                     setPage(1);
                   }}
-                  aria-label="Filtrar por severidade"
-                  className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs text-slate-700 dark:text-slate-200"
+                  aria-label="Filtrar por divergência ou severidade"
+                  className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                 >
-                  <option value="ALL">Todas Severidades</option>
-                  <option value="CRITICA">Crítica (-40 pts)</option>
-                  <option value="ALTA">Alta (-20 pts)</option>
-                  <option value="MEDIA">Média (-8 pts)</option>
-                  <option value="BAIXA">Baixa (-3 pts)</option>
+                  <option value="ALL">Todas as Notas</option>
+                  <option value="DIVERGENTE">
+                    Somente com Divergência (Qualquer falha)
+                  </option>
+                  <option value="SEM_LASTRO">
+                    Glosa Grave (Crítica ou Alta)
+                  </option>
+                  <option value="CRITICA">Apenas Crítica (-40 pts)</option>
+                  <option value="ALTA">Apenas Alta (-20 pts)</option>
+                  <option value="MEDIA">Apenas Média (-8 pts)</option>
+                  <option value="BAIXA">Apenas Baixa (-3 pts)</option>
+                  <option value="OK">Somente Conciliadas (100% OK)</option>
                 </select>
 
                 <Button
@@ -1997,16 +2424,36 @@ export const FiscalLineageView: React.FC<FiscalLineageViewProps> = ({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                const devNum = Number(
+                                  dev.numeroNfe.replace(/\D/g, '')
+                                );
                                 const targetBlk =
-                                  blocks.find((b) =>
-                                    b.parentSaleNfe.dest.xNome
-                                      .toLowerCase()
-                                      .includes(
-                                        dev.cidadeUf
-                                          .split(' - ')[0]
-                                          .toLowerCase()
-                                      )
+                                  blocks.find(
+                                    (b) =>
+                                      (devNum > 0 &&
+                                        (b.returnNfes.some(
+                                          (r) => r.nNF === devNum
+                                        ) ||
+                                          b.auditDocument.items.some(
+                                            (i) => i.returnNfeNumber === devNum
+                                          ))) ||
+                                      b.parentSaleNfe.dest.xNome
+                                        .toLowerCase()
+                                        .includes(
+                                          dev.cidadeUf
+                                            .split(' - ')[0]
+                                            .toLowerCase()
+                                        )
                                   ) ?? blocks[0];
+                                if (
+                                  !filteredBlocks.some(
+                                    (fb) =>
+                                      fb.idGuidBlockAudit ===
+                                      targetBlk.idGuidBlockAudit
+                                  )
+                                ) {
+                                  setBlockFilterMode('ALL');
+                                }
                                 setSelectedBlockId(targetBlk.idGuidBlockAudit);
                                 setSubView('LINEAGE_GRAPH');
                               }}

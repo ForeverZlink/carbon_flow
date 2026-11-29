@@ -98,11 +98,23 @@ public static class DatabaseBootstrapExtensions
                 await db.SaveChangesAsync();
             }
 
-            if (!await db.SecondaryReceivers.AnyAsync())
+            var existingReceiverIds = (await db.SecondaryReceivers
+                .AsNoTracking()
+                .Select(r => r.Id)
+                .ToListAsync())
+                .ToHashSet();
+
+            var missingReceivers = GetInitialReceivers()
+                .Where(r => !existingReceiverIds.Contains(r.Id))
+                .ToList();
+
+            if (missingReceivers.Count > 0)
             {
-                db.SecondaryReceivers.AddRange(GetInitialReceivers());
+                db.SecondaryReceivers.AddRange(missingReceivers);
                 await db.SaveChangesAsync();
-                logger.LogInformation("Seed inicial de secondary_receivers aplicado (SP, RJ, PR, MG).");
+                logger.LogInformation(
+                    "Seed complementar de secondary_receivers aplicado ({Count} receptores adicionados).",
+                    missingReceivers.Count);
             }
 
             // Migração automática de recálculo quando o motor de normalização e soma cumulativa entre blocos avança de versão,
@@ -180,11 +192,16 @@ public static class DatabaseBootstrapExtensions
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000005"), Nome = "CEAGESP São Paulo — Banco de Alimentos", Tipo = "BANCO_ALIMENTOS", Lat = -23.5364, Lng = -46.7367, RegiaoDoca = "São Paulo - SP", IbgeCode = "3550308", Endereco = "Av. Dr. Gastão Vidigal, 1946 - Vila Leopoldina, SP", ContatoTelefone = "(11) 3643-3700", CapacidadeRecebimentoKg = 6000m },
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000006"), Nome = "Cozinha Central Sabor & Saúde (SP)", Tipo = "COZINHA", Lat = -23.5505, Lng = -46.6333, RegiaoDoca = "São Paulo - SP", IbgeCode = "3550308", Endereco = "Av. do Estado, 4200 - São Paulo/SP", ContatoTelefone = "(11) 3228-4100", CapacidadeRecebimentoKg = 1800m },
 
-        // Rio de Janeiro / Teresópolis (RJ)
+        // Rio de Janeiro Capital / Niterói / Baixada / Região Serrana (RJ)
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000007"), Nome = "CEASA-RJ Entreposto Teresópolis", Tipo = "ATACAREJO", Lat = -22.4123, Lng = -42.9656, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Estrada Rio-Bahia, km 81 - Teresópolis/RJ", ContatoTelefone = "(21) 2642-3100", CapacidadeRecebimentoKg = 4000m },
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000008"), Nome = "Mesa Brasil SESC Serra (Teresópolis)", Tipo = "BANCO_ALIMENTOS", Lat = -22.4165, Lng = -42.9752, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Av. Delfim Moreira, 749 - Várzea, Teresópolis/RJ", ContatoTelefone = "(21) 2743-6959", CapacidadeRecebimentoKg = 1800m },
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000009"), Nome = "Cozinha Comunitária Serra Verde (RJ)", Tipo = "COZINHA", Lat = -22.4041, Lng = -42.9610, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Rua São Pedro, 410 - São Pedro, Teresópolis/RJ", ContatoTelefone = "(21) 2641-1200", CapacidadeRecebimentoKg = 1200m },
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000010"), Nome = "EcoSerra Compostagem Orgânica", Tipo = "COMPOSTAGEM", Lat = -22.3850, Lng = -42.9420, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Estrada Teresópolis-Friburgo, km 12 - RJ", ContatoTelefone = "(21) 2644-5500", CapacidadeRecebimentoKg = 8000m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000015"), Nome = "CEASA-RJ Grande Rio — Pavilhão Irajá", Tipo = "ATACAREJO", Lat = -22.8261, Lng = -43.3372, RegiaoDoca = "Rio de Janeiro - RJ", IbgeCode = "3304557", Endereco = "Av. Brasil, 19001 - Irajá, Rio de Janeiro/RJ", ContatoTelefone = "(21) 2333-8200", CapacidadeRecebimentoKg = 7500m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000016"), Nome = "Mesa Brasil SESC Rio — Unidade Ramos", Tipo = "BANCO_ALIMENTOS", Lat = -22.8492, Lng = -43.2564, RegiaoDoca = "Rio de Janeiro - RJ", IbgeCode = "3304557", Endereco = "Rua Barreiros, 181 - Ramos, Rio de Janeiro/RJ", ContatoTelefone = "(21) 3138-1000", CapacidadeRecebimentoKg = 4500m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000017"), Nome = "Cozinha Industrial Carioca — Jacarepaguá", Tipo = "COZINHA", Lat = -22.9486, Lng = -43.3591, RegiaoDoca = "Rio de Janeiro - RJ", IbgeCode = "3304557", Endereco = "Estr. dos Bandeirantes, 4800 - Rio de Janeiro/RJ", ContatoTelefone = "(21) 3412-9000", CapacidadeRecebimentoKg = 2600m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000018"), Nome = "Banco de Alimentos Herbert de Souza — Niterói", Tipo = "BANCO_ALIMENTOS", Lat = -22.8858, Lng = -43.1153, RegiaoDoca = "Niterói - RJ", IbgeCode = "3303302", Endereco = "Rua Barão do Amazonas, 318 - Centro, Niterói/RJ", ContatoTelefone = "(21) 2719-4200", CapacidadeRecebimentoKg = 3000m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000019"), Nome = "Ecoparque Caju — Compostagem Orgânica COMLURB", Tipo = "COMPOSTAGEM", Lat = -22.8803, Lng = -43.2219, RegiaoDoca = "Rio de Janeiro - RJ", IbgeCode = "3304557", Endereco = "Rua Carlos Seidl, 1180 - Caju, Rio de Janeiro/RJ", ContatoTelefone = "(21) 2214-7000", CapacidadeRecebimentoKg = 12000m },
 
         // Paraná / Curitiba / São José dos Pinhais (PR)
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000011"), Nome = "CEASA Paraná — Unidade Curitiba / SJP", Tipo = "ATACAREJO", Lat = -25.5522, Lng = -49.2611, RegiaoDoca = "São José dos Pinhais - PR", IbgeCode = "4125506", Endereco = "BR-116, km 111 - Tatuquara / SJP - PR", ContatoTelefone = "(41) 3348-6690", CapacidadeRecebimentoKg = 5000m },
