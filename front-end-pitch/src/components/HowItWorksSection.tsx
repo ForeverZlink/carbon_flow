@@ -1,192 +1,121 @@
-import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, CheckCircle2, FileCode2, MapPin, Scale } from 'lucide-react';
+import { CheckCircle2, FolderUp, MapPinned, ShieldAlert } from 'lucide-react';
 
-const ENGINE_MODULES = [
+const STEPS = [
   {
-    id: 'grafo',
-    step: 'Módulo 01',
-    title: 'Ingestão Zero-ERP & Grafo de Linhagem SEFAZ',
-    summary:
-      'Arraste um lote .ZIP de XMLs ou integre via webhook. O parser reconstrói a árvore completa entre venda, devoluções fracionadas e conhecimento de frete.',
-    icon: FileCode2,
-    specHeader: 'PIPELINE DE PARSING DETERMINÍSTICO (.NET 9)',
-    specs: [
-      {
-        key: 'Documentos suportados',
-        val: 'NF-e (Modelo 55) + CT-e (Modelo 57) em lote .ZIP assíncrono',
-      },
-      {
-        key: 'Resolução item a item',
-        val: 'Cascata exata: <DFeReferenciado> → <refNFe> → GTIN/EAN → NCM + similaridade léxica',
-      },
-      {
-        key: 'Segurança na borda',
-        val: 'Validação Módulo 11 SEFAZ, bloqueio anti-XXE e autenticação HMAC-SHA256',
-      },
-    ],
-    outputBadge: 'Saída: Linhagem pai-filho 100% indexada sem tocar no banco do ERP',
+    step: 'Passo 1',
+    title: 'Envie as notas fiscais',
+    description:
+      'Basta arrastar um arquivo .zip com as notas do mês. Não precisa instalar nada nem mexer no sistema atual da empresa.',
+    icon: FolderUp,
+    preview: (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/80 p-4 text-center space-y-1.5">
+        <p className="text-xs font-bold text-slate-800">notas_do_mes.zip</p>
+        <p className="text-[11px] text-slate-500">Vendas, devoluções e fretes lidos na hora</p>
+        <span className="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+          Zero integração demorada
+        </span>
+      </div>
+    ),
   },
   {
-    id: 'auditoria',
-    step: 'Módulo 02',
-    title: 'Motor de Auditoria Comercial & Glosas (R01–R12)',
-    summary:
-      'Detecta automaticamente cobranças acima do líquido faturado, inversão de unidades comerciais e devoluções cumulativas que ultrapassam o lote original.',
-    icon: Scale,
-    specHeader: 'MATRIZ DE CONCILIAÇÃO FINANCEIRA E FISCAL',
-    specs: [
-      {
-        key: 'Simetria de unidades',
-        val: 'Normalização automática entre CX, FD, PCT, UN e KG com fator de peso auditável',
-      },
-      {
-        key: 'Memória cronológica (R04)',
-        val: 'Soma histórica deduplicada de múltiplas devoluções parciais contra a mesma nota mãe',
-      },
-      {
-        key: 'Contestação em 1 clique',
-        val: 'Geração imediata de minuta técnica e jurídica com chaves, itens e diferença em R$',
-      },
-    ],
-    outputBadge: 'Saída: Bloqueio financeiro de devoluções abusivas e notas órfãs sem lastro',
+    step: 'Passo 2',
+    title: 'Veja cada erro mastigado',
+    description:
+      'O sistema cruza quem comprou, quanto devolveu e quanto cobrou — separando em 1 clique tudo que tem cobrança indevida.',
+    icon: ShieldAlert,
+    preview: (
+      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 space-y-2">
+        <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-xs border border-rose-200">
+          <span className="font-semibold text-slate-800">Nota #9011</span>
+          <span className="font-bold text-rose-600">Cobrou R$ 4.820 a mais</span>
+        </div>
+        <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-xs border border-slate-200/70">
+          <span className="font-medium text-slate-600">Nota #9012</span>
+          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Conferida
+          </span>
+        </div>
+      </div>
+    ),
   },
   {
-    id: 'roteirizacao',
-    step: 'Módulo 03',
-    title: 'Torre de Redirecionamento & Contabilidade Escopo 3',
-    summary:
-      'Quando há recusa física em doca, evita que o veículo retorne improdutivo ao CD encontrando destinação secundária viável na mesma praça.',
-    icon: MapPin,
-    specHeader: 'DECISÃO GEOLOCALIZADA & INVENTÁRIO GHG PROTOCOL',
-    specs: [
-      {
-        key: 'Geolocalização offline',
-        val: 'Catálogo embarcado dos 5.570 municípios IBGE + refinamento por zona postal (CEP)',
-      },
-      {
-        key: 'Malha de escoamento',
-        val: 'Cálculo de raio isócrono para revenda B2B, transferência entre filiais ou doação legal',
-      },
-      {
-        key: 'Lastro climático (Escopo 3)',
-        val: 'Cálculo líquido de tCO₂e evitadas (transporte reverso + descarte evitado por NCM)',
-      },
-    ],
-    outputBadge: 'Saída: Margem operacional recuperada + certificado auditável de carbono evitado',
+    step: 'Passo 3',
+    title: 'Redirecione a carga no mapa',
+    description:
+      'Se uma entrega for recusada, o mapa sugere compradores ou parceiros próximos para reaproveitar a carga sem voltar ao galpão.',
+    icon: MapPinned,
+    preview: (
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-emerald-950">3 destinos próximos encontrados</span>
+          <span className="font-bold text-emerald-700">14 km</span>
+        </div>
+        <div className="rounded-lg bg-white px-3 py-2 text-[11px] text-slate-600 border border-emerald-200/60">
+          Economia de <strong className="text-slate-900">306 km de estrada</strong> e menos CO₂
+          comprovado
+        </div>
+      </div>
+    ),
   },
 ];
 
 export function HowItWorksSection() {
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const activeModule = ENGINE_MODULES[selectedIdx];
-
   return (
-    <section
-      id="arquitetura"
-      className="relative py-20 sm:py-28 bg-[#F7F6F2] border-b border-slate-900/10"
-    >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-3xl space-y-3">
-          <p className="font-mono text-xs font-semibold uppercase tracking-widest text-emerald-700">
-            02 · Arquitetura do Produto
-          </p>
-          <h2 className="text-balance text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 leading-[1.1]">
-            Implantação em minutos, não em trimestres. Três motores trabalhando sobre o mesmo XML.
-          </h2>
-          <p className="text-sm sm:text-base leading-relaxed text-slate-600">
-            Projetos corporativos falham quando exigem meses de integração com SAP, TOTVS ou WMS
-            legado. O CarbonFlow opera a partir dos documentos eletrônicos padronizados nacionalmente
-            pela Receita Federal.
-          </p>
-        </div>
-
-        <div className="mt-12 grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
-          {/* Left: Interactive Module Selector */}
-          <div className="lg:col-span-6 space-y-3">
-            {ENGINE_MODULES.map((mod, idx) => {
-              const Icon = mod.icon;
-              const isSelected = idx === selectedIdx;
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => setSelectedIdx(idx)}
-                  className={`w-full text-left rounded-xl border p-5 transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-slate-950 bg-white shadow-sm'
-                      : 'border-slate-900/10 bg-white/50 hover:bg-white hover:border-slate-900/25'
-                  }`}
+            <section id="como-funciona" className="relative py-20 sm:py-28 bg-white">
+              <div className="mx-auto max-w-6xl px-4 sm:px-6">
+                <motion.div
+                  initial={{ opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                  className="mx-auto max-w-2xl text-center space-y-3"
                 >
-                  <div className="flex items-start gap-4">
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${
-                        isSelected
-                          ? 'border-slate-950 bg-slate-950 text-emerald-400'
-                          : 'border-slate-900/15 bg-[#F7F6F2] text-slate-700'
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                    <div className="flex-1 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                          {mod.step}
-                        </span>
-                        <ArrowRight
-                          className={`h-4 w-4 transition-transform ${
-                            isSelected ? 'translate-x-0.5 text-slate-950' : 'text-slate-400'
-                          }`}
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <h3 className="text-base sm:text-lg font-bold text-slate-950 leading-snug">
-                        {mod.title}
-                      </h3>
-                      <p className="text-xs sm:text-sm leading-relaxed text-slate-600">
-                        {mod.summary}
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                    Como Funciona
+                  </p>
+                    <h2 className="text-balance text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 leading-tight">
+                      Três passos simples. Resultado no primeiro dia.
+                    </h2>
+                      <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                        Enquanto outros softwares levam meses para implantar, o CarbonFlow entrega respostas em
+                        minutos usando arquivos que a empresa já guarda.
                       </p>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                </motion.div>
 
-          {/* Right: Technical Specification Card */}
-          <motion.div
-            key={activeModule.id}
-            initial={{ opacity: 0.5, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22 }}
-            className="lg:col-span-6 rounded-2xl border border-slate-900/15 bg-white p-6 sm:p-8 shadow-sm space-y-6"
-          >
-            <div className="border-b border-slate-900/10 pb-4">
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {activeModule.specHeader}
-              </p>
-              <h3 className="mt-1 text-xl font-bold text-slate-950">{activeModule.title}</h3>
-            </div>
+                              <div className="mt-14 grid grid-cols-1 gap-6 lg:grid-cols-3">
+                                {STEPS.map((item, idx) => {
+                                  const Icon = item.icon;
+                                  return (
+                                    <motion.div
+                                      key={item.step}
+                                      initial={{ opacity: 0, y: 18 }}
+                                      whileInView={{ opacity: 1, y: 0 }}
+                                      viewport={{ once: true, amount: 0.2 }}
+                                      transition={{ duration: 0.4, delay: idx * 0.07, ease: [0.16, 1, 0.3, 1] }}
+                                      className="flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-6 soft-card space-y-6"
+                                    >
+                                      <div className="space-y-4">
+                                        <div className="flex items-center justify-between">
+                                          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-800">
+                                            {item.step}
+                                          </span>
+                                          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-950 text-emerald-400">
+                                            <Icon className="h-5 w-5" aria-hidden="true" />
+                                          </div>
+                                        </div>
 
-            <dl className="space-y-4">
-              {activeModule.specs.map((item) => (
-                <div
-                  key={item.key}
-                  className="rounded-xl border border-slate-900/8 bg-[#F7F6F2] p-4"
-                >
-                  <dt className="font-mono text-xs font-semibold text-slate-900">{item.key}</dt>
-                  <dd className="mt-1 text-sm leading-relaxed text-slate-600">{item.val}</dd>
-                </div>
-              ))}
-            </dl>
+                                          <h3 className="text-xl font-bold text-slate-950">{item.title}</h3>
+                                          <p className="text-sm leading-relaxed text-slate-600">{item.description}</p>
+                                        </div>
 
-            <div className="flex items-center gap-2.5 rounded-xl border border-emerald-700/20 bg-emerald-950/[0.04] px-4 py-3 text-xs font-semibold text-emerald-950">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-              <span>{activeModule.outputBadge}</span>
-            </div>
-          </motion.div>
-        </div>
-      </div>
-    </section>
-  );
-}
+                                  { item.preview }
+              </motion.div>
+                              );
+          })}
+                            </div>
+                          </div>
+                        </section>
+                      );
+                    }

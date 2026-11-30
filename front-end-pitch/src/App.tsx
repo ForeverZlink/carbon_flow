@@ -14,21 +14,21 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F7F6F2] text-slate-950">
-        <Navbar onOpenStory={() => setStoryOpen(true)} />
+        <div className="min-h-screen bg-white text-slate-900">
+          <Navbar onOpenStory={() => setStoryOpen(true)} />
 
-        <main>
-          <HeroSection onOpenStory={() => setStoryOpen(true)} />
-          <JudgeImpactBanner />
-          <HowItWorksSection />
-          <CauseSection />
-          <NatureSimulatorSection />
-        </main>
+          <main>
+            <HeroSection onOpenStory={() => setStoryOpen(true)} />
+            <JudgeImpactBanner />
+            <HowItWorksSection />
+            <CauseSection />
+            <NatureSimulatorSection />
+          </main>
 
-        <FinalCtaFooter onOpenStory={() => setStoryOpen(true)} />
+          <FinalCtaFooter onOpenStory={() => setStoryOpen(true)} />
 
-        <ProjectStoryModal isOpen={storyOpen} onClose={() => setStoryOpen(false)} />
-      </div>
+          <ProjectStoryModal isOpen={storyOpen} onClose={() => setStoryOpen(false)} />
+        </div>
     </MotionConfig>
   );
 }
