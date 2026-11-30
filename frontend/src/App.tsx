@@ -630,7 +630,7 @@ export function App() {
   const mitigatedCount = incidents.filter((i) => i.status === 'MITIGATED').length;
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen flex flex-col lg:flex-row app-ambient-bg text-slate-900 dark:text-slate-100 transition-colors">
       {/* Left Sidebar Navigation */}
       <SidebarNav
         activeTab={activeTab}
@@ -647,9 +647,10 @@ export function App() {
       {/* Right Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean Minimalist Top Header */}
-        <header className="sticky top-0 z-[500] h-16 border-b border-slate-200/70 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm px-4 sm:px-8 flex items-center justify-between gap-3 transition-colors">
+        <header className="sticky top-0 z-[500] h-16 border-b border-slate-200/70 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between gap-3 transition-colors">
           <div className="flex items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
-            <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
               {HEADQUARTERS_PLANT.razaoSocial}
             </span>
             <span className="hidden xl:inline text-slate-300 dark:text-slate-700">
@@ -669,7 +670,7 @@ export function App() {
                 darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'
               }
               title={darkMode ? 'Modo Claro' : 'Modo Escuro'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
             >
               {darkMode ? (
                 <Sun className="h-3.5 w-3.5" />
@@ -695,24 +696,24 @@ export function App() {
               {exportMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-full mt-2 z-[950] w-52 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-elevated space-y-0.5"
+                  className="absolute right-0 top-full mt-2 z-[950] w-52 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-elevated space-y-0.5"
                 >
                   <button
                     type="button"
                     role="menuitem"
                     onClick={handleExportPDF}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                   >
-                    <FileText className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                    <FileText className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Exportar Laudo (.PDF)
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     onClick={handleExportXLSX}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                   >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Exportar Planilha (.XLSX)
                   </button>
                 </div>
@@ -725,7 +726,7 @@ export function App() {
               size="sm"
               onClick={() => setManualModalOpen(true)}
             >
-              <PlusCircle className="h-3.5 w-3.5" />
+              <PlusCircle className="h-3.5 w-3.5 text-emerald-400 dark:text-white" />
               <span className="hidden md:inline">Registrar Recusa</span>
               <span className="md:hidden">Recusa</span>
             </Button>
@@ -740,8 +741,8 @@ export function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               role={toast.type === 'error' ? 'alert' : 'status'}
-              className={`fixed top-20 right-6 z-[900] rounded-lg px-4 py-2.5 text-xs font-medium text-white shadow-elevated flex items-center gap-2 max-w-md ${
-                toast.type === 'error' ? 'bg-crimson-600' : 'bg-slate-900 dark:bg-slate-800'
+              className={`fixed top-20 right-6 z-[900] rounded-2xl px-4 py-3 text-xs font-medium text-white shadow-elevated flex items-center gap-2.5 max-w-md ${
+                toast.type === 'error' ? 'bg-crimson-600' : 'bg-slate-950 dark:bg-slate-800'
               }`}
             >
               {toast.type === 'error' ? (
@@ -759,7 +760,7 @@ export function App() {
           {/* Clean Page Header */}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-slate-100">
                 {currentMeta.title}
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">

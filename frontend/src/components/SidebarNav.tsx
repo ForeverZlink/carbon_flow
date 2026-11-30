@@ -5,7 +5,6 @@ import {
   UploadCloud,
   MapPin,
   Settings2,
-  Layers,
 } from 'lucide-react';
 import { cn, formatCurrency, formatNumber } from '@/lib/utils';
 import { ApiSourceMode } from '@/api/carbonApi';
@@ -72,27 +71,56 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   ];
 
   return (
-    <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between select-none transition-colors">
+    <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/95 backdrop-blur-md flex flex-col justify-between select-none transition-colors">
       <div>
-        {/* Minimalist Brand Header */}
-        <div className="h-16 px-6 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-700 text-white shrink-0">
-            <Layers className="h-4 w-4" />
-          </div>
+        {/* Unified CarbonFlow Brand Header */}
+        <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
+          <svg
+            viewBox="0 0 36 36"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-8 w-8 shrink-0"
+            aria-hidden="true"
+          >
+            <rect
+              x="1"
+              y="1"
+              width="34"
+              height="34"
+              rx="9"
+              className="fill-slate-950 dark:fill-emerald-950 stroke-slate-950 dark:stroke-emerald-800"
+              strokeWidth="1.25"
+            />
+            <path
+              d="M11 12.5H21.5C23.9853 12.5 26 14.5147 26 17C26 19.4853 23.9853 21.5 21.5 21.5H14.5"
+              stroke="#FFFFFF"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M17.5 18.5L14 21.5L17.5 24.5"
+              stroke="#34D399"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="11" cy="12.5" r="2.25" fill="#34D399" />
+            <circle cx="25" cy="12.5" r="1.75" fill="#94A3B8" />
+          </svg>
           <div className="min-w-0">
-            <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 block leading-none">
-              CarbonEngine
+            <span className="font-display text-base font-extrabold tracking-tight text-slate-950 dark:text-slate-100 block leading-none">
+              CarbonFlow
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-normal mt-0.5 block truncate">
-              Auditoria Fiscal de Perecíveis
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1 block truncate">
+              Logística &amp; Auditoria
             </span>
           </div>
         </div>
 
-        {/* Clean Navigation Links */}
+        {/* Modern Pill Navigation */}
         <nav
           aria-label="Navegação principal"
-          className="p-3 lg:p-4 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible"
+          className="p-3 lg:p-4 flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible"
         >
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -105,10 +133,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 onClick={() => onSelectTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'shrink-0 lg:w-full flex items-center justify-between gap-2.5 rounded-lg px-3.5 py-2.5 text-xs font-medium transition-colors cursor-pointer min-h-[38px]',
+                  'shrink-0 lg:w-full flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer min-h-[40px]',
                   isActive
-                    ? 'bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                    ? 'bg-slate-950 text-white font-semibold shadow-subtle dark:bg-emerald-500/15 dark:text-emerald-300 dark:border dark:border-emerald-500/30'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-950 dark:hover:text-slate-100'
                 )}
               >
                 <div className="flex items-center gap-3">
@@ -116,7 +144,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                     className={cn(
                       'h-4 w-4 shrink-0',
                       isActive
-                        ? 'text-emerald-700 dark:text-emerald-400'
+                        ? 'text-emerald-400'
                         : 'text-slate-400 dark:text-slate-500'
                     )}
                   />
@@ -127,7 +155,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   <span
                     className={cn(
                       'rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold',
-                      item.badgeColor ?? 'bg-emerald-600 text-white'
+                      item.badgeColor ?? 'bg-emerald-500 text-slate-950'
                     )}
                   >
                     {item.indicator}
@@ -139,47 +167,55 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </nav>
       </div>
 
-      {/* Rodapé: Resumo Climático + Configurações discretas */}
-      <div className="p-3 lg:p-4 space-y-2.5 border-t border-slate-100 dark:border-slate-800/80">
+      {/* Footer: Settings + Dark Bento Climate Card */}
+      <div className="p-3 lg:p-4 space-y-3 border-t border-slate-100 dark:border-slate-800/80">
         <button
           type="button"
           onClick={() => onSelectTab('parameters')}
           aria-current={activeTab === 'parameters' ? 'page' : undefined}
           className={cn(
-            'w-full flex items-center justify-between gap-2.5 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer',
+            'w-full flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer',
             activeTab === 'parameters'
-              ? 'bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-semibold'
-              : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+              ? 'bg-slate-950 text-white font-semibold shadow-subtle dark:bg-emerald-500/15 dark:text-emerald-300'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-950 dark:hover:text-slate-100'
           )}
         >
           <span className="inline-flex items-center gap-2.5">
-            <Settings2 className="h-4 w-4 shrink-0" />
+            <Settings2
+              className={cn(
+                'h-4 w-4 shrink-0',
+                activeTab === 'parameters' ? 'text-emerald-400' : 'text-slate-400'
+              )}
+            />
             <span>Configurações</span>
           </span>
-          <span className="font-mono text-[10px] text-slate-400">
+          <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300">
             {dataSourceMode === 'API' ? 'API' : 'Mock'}
           </span>
         </button>
 
-        <div className="hidden lg:block p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-            Impacto Climático
-          </span>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
+        <div className="hidden lg:block p-4 rounded-2xl bg-slate-950 text-white shadow-subtle">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-slate-400">
+              Impacto Mapeado
+            </span>
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="font-mono text-xl font-bold text-white">
               {formatNumber(totalEmissionsTon, 1)}
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              t CO2e
+            <span className="text-xs font-medium text-emerald-400">
+              t CO₂e
             </span>
           </div>
           {activeSimulationsCount > 0 ? (
-            <span className="mt-1.5 inline-block text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="mt-1.5 inline-block text-[11px] font-semibold text-emerald-400">
               Recuperado: {formatCurrency(savedMoneyBRL)}
             </span>
           ) : (
-            <span className="mt-1.5 inline-block text-[11px] text-slate-400 dark:text-slate-500">
-              Alimento + Frete + Aterro
+            <span className="mt-1.5 inline-block text-[11px] text-slate-400">
+              Carga + Frete + Destinação
             </span>
           )}
         </div>

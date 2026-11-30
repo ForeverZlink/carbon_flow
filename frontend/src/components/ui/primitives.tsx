@@ -21,21 +21,21 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', ...props }, ref) => {
     const variants = {
       primary:
-        'bg-emerald-700 text-white hover:bg-emerald-600 active:bg-emerald-800 border border-emerald-800/20 dark:bg-emerald-600 dark:hover:bg-emerald-500',
+        'bg-slate-950 text-white hover:bg-slate-800 active:bg-slate-900 border border-slate-950 shadow-subtle dark:bg-emerald-600 dark:border-emerald-500/30 dark:hover:bg-emerald-500',
       secondary:
-        'bg-sage-100 text-emerald-900 hover:bg-sage-200 border border-sage-300/60 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800/70 dark:hover:bg-emerald-900/70',
+        'bg-emerald-50 text-emerald-800 hover:bg-emerald-100/80 border border-emerald-200/80 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800/70 dark:hover:bg-emerald-900/70',
       outline:
-        'bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/90 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white',
+        'bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-950 border border-slate-200/90 shadow-subtle dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white',
       ghost:
-        'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
+        'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
       danger:
-        'bg-crimson-600 text-white hover:bg-crimson-700 border border-crimson-700/20',
+        'bg-crimson-600 text-white hover:bg-crimson-700 border border-crimson-700/20 shadow-subtle',
     };
 
     const sizes = {
-      sm: 'min-h-[34px] h-8 px-3 text-xs font-medium rounded-lg gap-1.5',
-      md: 'min-h-[38px] h-9 px-4 text-xs font-semibold rounded-lg gap-2',
-      lg: 'min-h-[42px] h-10 px-5 text-sm font-semibold rounded-xl gap-2',
+      sm: 'min-h-[34px] h-8 px-3.5 text-xs font-semibold rounded-xl gap-1.5',
+      md: 'min-h-[38px] h-9 px-4 text-xs font-semibold rounded-xl gap-2',
+      lg: 'min-h-[42px] h-10 px-5 text-sm font-semibold rounded-2xl gap-2',
     };
 
     return (
@@ -61,17 +61,17 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 export function Badge({ className, variant = 'sage', ...props }: BadgeProps) {
   const variants = {
     emerald: 'bg-emerald-600 text-white border-transparent',
-    sage: 'bg-sage-100 text-emerald-800 border-sage-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/70',
+    sage: 'bg-emerald-50 text-emerald-800 border-emerald-200/80 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/70',
     slate: 'bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
-    amber: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
-    crimson: 'bg-crimson-50 text-crimson-700 border-crimson-100 dark:bg-crimson-950/40 dark:text-red-300 dark:border-red-900/60',
+    amber: 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
+    crimson: 'bg-crimson-50 text-crimson-700 border-crimson-200/70 dark:bg-crimson-950/40 dark:text-red-300 dark:border-red-900/60',
     outline: 'bg-white text-slate-600 border-slate-200/90 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700',
   };
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium tracking-tight transition-colors',
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-tight transition-colors',
         variants[variant],
         className
       )}
@@ -87,7 +87,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-xl border border-slate-200/80 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 transition-colors',
+        'rounded-2xl border border-slate-200/80 bg-white text-slate-900 shadow-subtle dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 transition-all',
         className
       )}
       {...props}
@@ -128,7 +128,7 @@ export const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-[1000] bg-slate-950/50 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out',
+      'fixed inset-0 z-[1000] bg-slate-950/55 backdrop-blur-[3px] data-[state=open]:animate-in data-[state=closed]:animate-out',
       className
     )}
     {...props}
@@ -145,7 +145,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed left-[50%] top-[50%] z-[1001] flex flex-col w-[calc(100vw-2rem)] max-w-xl max-h-[88vh] overflow-y-auto overflow-x-hidden translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border border-slate-200/80 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 p-5 sm:p-6 shadow-elevated duration-200',
+        'fixed left-[50%] top-[50%] z-[1001] flex flex-col w-[calc(100vw-2rem)] max-w-xl max-h-[88vh] overflow-y-auto overflow-x-hidden translate-x-[-50%] translate-y-[-50%] gap-4 rounded-3xl border border-slate-200/90 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 p-5 sm:p-6 shadow-elevated duration-200',
         className
       )}
       {...props}
