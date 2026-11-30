@@ -1,13 +1,12 @@
-# CarbonFlow — Landing Page & Interactive Pitch
+# CarbonFlow — Apresentação Executiva & Simulador de ROI B2B
 
-This contains everything you need to run the interactive pitch app locally.
+Landing page executiva do **CarbonFlow**, construída para demonstrar a tese comercial, arquitetura Zero-ERP, aplicabilidade multi-setorial (FMCG, Indústria, Farma e Agro/Alimentos) e calculadora interativa de retorno financeiro e Escopo 3.
 
-## Run Locally
+## Execução Local
 
-**Prerequisites:** Node.js
+```bash
+npm install
+npm run dev
+```
 
-1. Install dependencies:
-   `npm install`
-2. Run the app:
-   `npm run dev`
-
+A página ficará disponível em `http://localhost:3000` (e aponta por padrão os botões de demonstração para a aplicação principal em `http://localhost:5173`, configurável via `VITE_APP_URL`).

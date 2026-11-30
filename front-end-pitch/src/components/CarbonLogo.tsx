@@ -17,29 +17,30 @@ export function CarbonLogo({ className = 'w-8 h-8', inverted = false }: CarbonLo
         y="1"
         width="34"
         height="34"
-        rx="10"
+        rx="8"
         className={
           inverted
-            ? 'fill-emerald-400/20 stroke-emerald-300/50'
-            : 'fill-emerald-600 stroke-emerald-700'
+            ? 'fill-white/10 stroke-white/20'
+            : 'fill-[#0F172A] stroke-[#0F172A]'
         }
         strokeWidth="1.25"
       />
-      {/* Friendly organic leaf + clean route path */}
+      {/* Node lineage + reverse-loop vector */}
       <path
-        d="M10.5 25.5C10.5 16.5 16.5 10.5 25.5 10.5C25.5 19.5 19.5 25.5 10.5 25.5Z"
-        className={inverted ? 'fill-emerald-400/30 stroke-emerald-300' : 'fill-emerald-200/35 stroke-white'}
-        strokeWidth="1.9"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M10.5 25.5L19 17"
-        className={inverted ? 'stroke-emerald-200' : 'stroke-emerald-100'}
-        strokeWidth="1.8"
+        d="M11 12.5H21.5C23.9853 12.5 26 14.5147 26 17C26 19.4853 23.9853 21.5 21.5 21.5H14.5"
+        stroke="#FFFFFF"
+        strokeWidth="2"
         strokeLinecap="round"
       />
-      <circle cx="10.5" cy="25.5" r="2.2" className={inverted ? 'fill-emerald-300' : 'fill-white'} />
-      <circle cx="25.5" cy="10.5" r="2.2" className={inverted ? 'fill-amber-300' : 'fill-amber-300'} />
+      <path
+        d="M17.5 18.5L14 21.5L17.5 24.5"
+        stroke="#34D399"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="11" cy="12.5" r="2.25" fill="#34D399" />
+      <circle cx="25" cy="12.5" r="1.75" fill="#94A3B8" />
     </svg>
   );
 }

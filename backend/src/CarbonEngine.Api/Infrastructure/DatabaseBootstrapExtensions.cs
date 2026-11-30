@@ -120,23 +120,32 @@ public static class DatabaseBootstrapExtensions
                     missingReceivers.Count);
             }
 
-            // Sincroniza telefones sintéticos anonimizados (padrão LGPD 0000-00XX) nos registros de seed determinístico
-            var receiverPhonesById = GetInitialReceivers().ToDictionary(r => r.Id, r => r.ContatoTelefone);
-            var seedReceiverIds = receiverPhonesById.Keys.ToList();
+            // Sincroniza metadados e telefones sintéticos anonimizados (padrão LGPD 0000-00XX) nos registros de seed determinístico
+            var seedReceiversById = GetInitialReceivers().ToDictionary(r => r.Id);
+            var seedReceiverIds = seedReceiversById.Keys.ToList();
             var trackedSeedReceivers = await db.SecondaryReceivers
                 .Where(r => seedReceiverIds.Contains(r.Id))
                 .ToListAsync();
-            var updatedPhones = false;
+            var updatedSeedRows = false;
             foreach (var existingReceiver in trackedSeedReceivers)
             {
-                if (receiverPhonesById.TryGetValue(existingReceiver.Id, out var syntheticPhone) &&
-                    !string.Equals(existingReceiver.ContatoTelefone, syntheticPhone, StringComparison.Ordinal))
+                if (seedReceiversById.TryGetValue(existingReceiver.Id, out var canonicalSeed) &&
+                    (!string.Equals(existingReceiver.ContatoTelefone, canonicalSeed.ContatoTelefone, StringComparison.Ordinal) ||
+                     !string.Equals(existingReceiver.RegiaoDoca, canonicalSeed.RegiaoDoca, StringComparison.Ordinal) ||
+                     !string.Equals(existingReceiver.Nome, canonicalSeed.Nome, StringComparison.Ordinal)))
                 {
-                    existingReceiver.ContatoTelefone = syntheticPhone;
-                    updatedPhones = true;
+                    existingReceiver.Nome = canonicalSeed.Nome;
+                    existingReceiver.Tipo = canonicalSeed.Tipo;
+                    existingReceiver.Lat = canonicalSeed.Lat;
+                    existingReceiver.Lng = canonicalSeed.Lng;
+                    existingReceiver.RegiaoDoca = canonicalSeed.RegiaoDoca;
+                    existingReceiver.IbgeCode = canonicalSeed.IbgeCode;
+                    existingReceiver.Endereco = canonicalSeed.Endereco;
+                    existingReceiver.ContatoTelefone = canonicalSeed.ContatoTelefone;
+                    updatedSeedRows = true;
                 }
             }
-            if (updatedPhones)
+            if (updatedSeedRows)
             {
                 await db.SaveChangesAsync();
             }
@@ -216,11 +225,13 @@ public static class DatabaseBootstrapExtensions
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000005"), Nome = "CEAGESP São Paulo — Banco de Alimentos", Tipo = "BANCO_ALIMENTOS", Lat = -23.5364, Lng = -46.7367, RegiaoDoca = "São Paulo - SP", IbgeCode = "3550308", Endereco = "Av. Dr. Gastão Vidigal, 1946 - Vila Leopoldina, SP", ContatoTelefone = "(11) 0000-0005", CapacidadeRecebimentoKg = 6000m },
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000006"), Nome = "Cozinha Central Sabor & Saúde (SP)", Tipo = "COZINHA", Lat = -23.5505, Lng = -46.6333, RegiaoDoca = "São Paulo - SP", IbgeCode = "3550308", Endereco = "Av. do Estado, 4200 - São Paulo/SP", ContatoTelefone = "(11) 0000-0006", CapacidadeRecebimentoKg = 1800m },
 
-        // Rio de Janeiro Capital / Niterói / Baixada / Região Serrana (RJ)
-        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000007"), Nome = "CEASA-RJ Entreposto Teresópolis", Tipo = "ATACAREJO", Lat = -22.4123, Lng = -42.9656, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Estrada Rio-Bahia, km 81 - Teresópolis/RJ", ContatoTelefone = "(21) 0000-0007", CapacidadeRecebimentoKg = 4000m },
-        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000008"), Nome = "Mesa Brasil SESC Serra (Teresópolis)", Tipo = "BANCO_ALIMENTOS", Lat = -22.4165, Lng = -42.9752, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Av. Delfim Moreira, 749 - Várzea, Teresópolis/RJ", ContatoTelefone = "(21) 0000-0008", CapacidadeRecebimentoKg = 1800m },
-        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000009"), Nome = "Cozinha Comunitária Serra Verde (RJ)", Tipo = "COZINHA", Lat = -22.4041, Lng = -42.9610, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Rua São Pedro, 410 - São Pedro, Teresópolis/RJ", ContatoTelefone = "(21) 0000-0009", CapacidadeRecebimentoKg = 1200m },
-        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000010"), Nome = "EcoSerra Compostagem Orgânica", Tipo = "COMPOSTAGEM", Lat = -22.3850, Lng = -42.9420, RegiaoDoca = "Teresópolis - RJ", IbgeCode = "3305802", Endereco = "Estrada Teresópolis-Friburgo, km 12 - RJ", ContatoTelefone = "(21) 0000-0010", CapacidadeRecebimentoKg = 8000m },
+        // Minas Gerais — Região Metropolitana BH / Contagem (MG)
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000007"), Nome = "CEASAMinas Contagem — Entreposto Central MG", Tipo = "ATACAREJO", Lat = -19.8858, Lng = -44.0419, RegiaoDoca = "Contagem - MG", IbgeCode = "3118601", Endereco = "BR-040, km 688 - Kennedy, Contagem/MG", ContatoTelefone = "(31) 0000-0007", CapacidadeRecebimentoKg = 6500m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000008"), Nome = "Mesa Brasil SESC Minas — Unidade Contagem", Tipo = "BANCO_ALIMENTOS", Lat = -19.9320, Lng = -44.0536, RegiaoDoca = "Contagem - MG", IbgeCode = "3118601", Endereco = "Rua Padre José Maria Deman, 805 - Contagem/MG", ContatoTelefone = "(31) 0000-0008", CapacidadeRecebimentoKg = 3200m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000009"), Nome = "Central de Reprocessamento Industrial Contagem", Tipo = "COZINHA", Lat = -19.9512, Lng = -44.0984, RegiaoDoca = "Contagem - MG", IbgeCode = "3118601", Endereco = "Av. Cardeal Eugênio Pacelli, 2200 - Contagem/MG", ContatoTelefone = "(31) 0000-0009", CapacidadeRecebimentoKg = 2400m },
+        new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000010"), Nome = "EcoMinas Valorização & Compostagem Orgânica", Tipo = "COMPOSTAGEM", Lat = -19.8740, Lng = -44.0710, RegiaoDoca = "Contagem - MG", IbgeCode = "3118601", Endereco = "Via Expressa de Contagem, km 14 - MG", ContatoTelefone = "(31) 0000-0010", CapacidadeRecebimentoKg = 9000m },
+
+        // Rio de Janeiro Capital / Niterói (RJ)
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000015"), Nome = "CEASA-RJ Grande Rio — Pavilhão Irajá", Tipo = "ATACAREJO", Lat = -22.8261, Lng = -43.3372, RegiaoDoca = "Rio de Janeiro - RJ", IbgeCode = "3304557", Endereco = "Av. Brasil, 19001 - Irajá, Rio de Janeiro/RJ", ContatoTelefone = "(21) 0000-0015", CapacidadeRecebimentoKg = 7500m },
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000016"), Nome = "Mesa Brasil SESC Rio — Unidade Ramos", Tipo = "BANCO_ALIMENTOS", Lat = -22.8492, Lng = -43.2564, RegiaoDoca = "Rio de Janeiro - RJ", IbgeCode = "3304557", Endereco = "Rua Barreiros, 181 - Ramos, Rio de Janeiro/RJ", ContatoTelefone = "(21) 0000-0016", CapacidadeRecebimentoKg = 4500m },
         new() { Id = Guid.Parse("33333333-3333-3333-3333-000000000017"), Nome = "Cozinha Industrial Carioca — Jacarepaguá", Tipo = "COZINHA", Lat = -22.9486, Lng = -43.3591, RegiaoDoca = "Rio de Janeiro - RJ", IbgeCode = "3304557", Endereco = "Estr. dos Bandeirantes, 4800 - Rio de Janeiro/RJ", ContatoTelefone = "(21) 0000-0017", CapacidadeRecebimentoKg = 2600m },

@@ -3,8 +3,8 @@ import { MotionConfig } from 'motion/react';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { JudgeImpactBanner } from './components/JudgeImpactBanner';
-import { CauseSection } from './components/CauseSection';
 import { HowItWorksSection } from './components/HowItWorksSection';
+import { CauseSection } from './components/CauseSection';
 import { NatureSimulatorSection } from './components/NatureSimulatorSection';
 import { FinalCtaFooter } from './components/FinalCtaFooter';
 import { ProjectStoryModal } from './components/ProjectStoryModal';
@@ -14,14 +14,14 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F5F2E9] text-[#111D18]">
+      <div className="min-h-screen bg-[#F7F6F2] text-slate-950">
         <Navbar onOpenStory={() => setStoryOpen(true)} />
 
         <main>
           <HeroSection onOpenStory={() => setStoryOpen(true)} />
           <JudgeImpactBanner />
-          <CauseSection />
           <HowItWorksSection />
+          <CauseSection />
           <NatureSimulatorSection />
         </main>
 

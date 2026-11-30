@@ -46,8 +46,8 @@ public class CarbonEngineCoreTests
         Assert.Equal("SP", sp.Uf);
         Assert.Contains("Paulo", sp.Nome);
 
-        Assert.True(IbgeMunicipalityCatalog.TryGetByCode("3305802", out var tere));
-        Assert.Equal("RJ", tere.Uf);
+        Assert.True(IbgeMunicipalityCatalog.TryGetByCode("3118601", out var contagem));
+        Assert.Equal("MG", contagem.Uf);
 
         Assert.True(IbgeMunicipalityCatalog.TryGetByCode("4125506", out var sjp));
         Assert.Equal("PR", sjp.Uf);
@@ -233,8 +233,8 @@ public class CarbonEngineCoreTests
         using var provider = services.BuildServiceProvider();
         var parser = provider.GetRequiredService<IFiscalDocumentParser>();
 
-        var referencedKey = BuildValidAccessKey44("3326114892109400017255001000090005100090005");
-        var returnKey = BuildValidAccessKey44("3326115192837400016655001000090012100090012");
+        var referencedKey = BuildValidAccessKey44("3526114892109400017255001000090005100090005");
+        var returnKey = BuildValidAccessKey44("3126115192837400016655001000090012100090012");
 
         var xml = $"""
             <?xml version="1.0" encoding="utf-8"?>
@@ -242,7 +242,7 @@ public class CarbonEngineCoreTests
               <NFe>
                 <infNFe Id="NFe{returnKey}" versao="4.00">
                   <ide>
-                    <cUF>33</cUF>
+                    <cUF>31</cUF>
                     <natOp>DEVOLUCAO DE MERCADORIA</natOp>
                     <mod>55</mod>
                     <serie>1</serie>
@@ -253,13 +253,13 @@ public class CarbonEngineCoreTests
                   </ide>
                   <emit>
                     <CNPJ>51928374000166</CNPJ>
-                    <xNome>SUPERMERCADO SERRANO DEMO LTDA</xNome>
-                    <enderEmit><cMun>3305802</cMun><xMun>TERESOPOLIS</xMun><UF>RJ</UF><CEP>25960000</CEP><xPais>BRASIL</xPais></enderEmit>
+                    <xNome>REDE ATACADISTA CONTAGEM DEMO LTDA</xNome>
+                    <enderEmit><cMun>3118601</cMun><xMun>CONTAGEM</xMun><UF>MG</UF><CEP>32145900</CEP><xPais>BRASIL</xPais></enderEmit>
                   </emit>
                   <dest>
                     <CNPJ>48921094000172</CNPJ>
-                    <xNome>DISTRIBUIDORA FLV RJ DEMO LTDA</xNome>
-                    <enderDest><cMun>3304557</cMun><xMun>RIO DE JANEIRO</xMun><UF>RJ</UF><CEP>20931000</CEP><xPais>BRASIL</xPais></enderDest>
+                    <xNome>DISTRIBUIDORA MATRIZ SUDESTE DEMO LTDA</xNome>
+                    <enderDest><cMun>3550308</cMun><xMun>SAO PAULO</xMun><UF>SP</UF><CEP>05316900</CEP><xPais>BRASIL</xPais></enderDest>
                   </dest>
                   <det nItem="1">
                     <prod>
@@ -304,7 +304,7 @@ public class CarbonEngineCoreTests
     public void ReturnAuditAnalyzer_PrioritizesDfeReferenciadoFirst_BeforeEanAndNcm()
     {
         var analyzer = new ReturnAuditAnalyzer();
-        var parentKey = BuildValidAccessKey44("3326114892109400017255001000090005100090005");
+        var parentKey = BuildValidAccessKey44("3526114892109400017255001000090005100090005");
 
         var item1Id = Guid.NewGuid();
         var item11Id = Guid.NewGuid();
@@ -318,15 +318,15 @@ public class CarbonEngineCoreTests
             TotalNetWeightKg: 600m,
             Items:
             [
-                new FiscalItemInput(item1Id, "PROD-A", "07020000", "7891000000011", "TOMATE LOTE MANHA", "KG", 100m, 800m, NItem: 1, SaleAccessKey: parentKey),
-                new FiscalItemInput(item11Id, "PROD-B", "07020000", "7891000000011", "TOMATE LOTE TARDE", "KG", 500m, 4000m, NItem: 11, SaleAccessKey: parentKey)
+                new FiscalItemInput(item1Id, "PROD-A", "07020000", "7891000000011", "INSUMO LOTE MANHA", "KG", 100m, 800m, NItem: 1, SaleAccessKey: parentKey),
+                new FiscalItemInput(item11Id, "PROD-B", "07020000", "7891000000011", "INSUMO LOTE TARDE", "KG", 500m, 4000m, NItem: 11, SaleAccessKey: parentKey)
             ],
             EmitCnpj: "48921094000172",
             DestCnpj: "51928374000166");
 
         var returnNote = new FiscalNoteInput(
             Id: Guid.NewGuid(),
-            AccessKey: BuildValidAccessKey44("3326115192837400016655001000090012100090012"),
+            AccessKey: BuildValidAccessKey44("3126115192837400016655001000090012100090012"),
             TotalNetWeightKg: 350m,
             Items:
             [
@@ -356,29 +356,29 @@ public class CarbonEngineCoreTests
     }
 
     [Fact]
-    public void ReturnAuditAnalyzer_MixedKgAndUnItems_WithPartialSalePesoL_DoesNotProduceFalseOverReturnOr6831Price()
+    public void ReturnAuditAnalyzer_MixedKgAndUnItems_WithPartialSalePesoL_DoesNotProduceFalseOverReturn()
     {
-        // Cenário sintético de venda mista: itens em UN (Bertalha, Alface, Cheiro Verde a R$ 2,90/UN) + Repolho em KG (40 KG a R$ 4,50/KG),
-        // onde o ERP preencheu <pesoL> na venda apenas com os itens em KG (ex: 40 kg), enquanto a devolução veio sem <pesoL>.
+        // Cenário sintético de venda mista: múltiplos SKUs em UN com mesmo NCM/preço (R$ 5,00/UN) + item em KG (50 KG a R$ 8,00/KG),
+        // onde o ERP preencheu <pesoL> na venda apenas com os itens em KG (50 kg), enquanto a devolução veio sem <pesoL>.
         var analyzer = new ReturnAuditAnalyzer();
-        var saleKey = BuildValidAccessKey44("3326114892109400017255001000090005100090005");
-        var retKey = BuildValidAccessKey44("3326115192837400016655001000090050100090050");
+        var saleKey = BuildValidAccessKey44("3526114892109400017255001000090005100090005");
+        var retKey = BuildValidAccessKey44("3126115192837400016655001000090050100090050");
 
-        var bertalhaId = Guid.NewGuid();
-        var alfaceId = Guid.NewGuid();
-        var repolhoId = Guid.NewGuid();
-        var cheiroVerdeId = Guid.NewGuid();
+        var skuAlphaId = Guid.NewGuid();
+        var skuBetaId = Guid.NewGuid();
+        var skuGranelId = Guid.NewGuid();
+        var skuDeltaId = Guid.NewGuid();
 
         var saleNote = new FiscalNoteInput(
             Id: Guid.NewGuid(),
             AccessKey: saleKey,
-            TotalNetWeightKg: 40m, // <pesoL> parcial apenas do Repolho!
+            TotalNetWeightKg: 50m, // <pesoL> parcial apenas do item em KG
             Items:
             [
-                new FiscalItemInput(bertalhaId, "P01", "07099990", "SEM GTIN", "BERTALHA IN NATURA UN", "UN", 5m, 14.50m, NItem: 1, SaleAccessKey: saleKey),
-                new FiscalItemInput(alfaceId, "P02", "07051100", "SEM GTIN", "ALFACE LISA IN NATURA UN", "UN", 24m, 69.60m, NItem: 2, SaleAccessKey: saleKey),
-                new FiscalItemInput(repolhoId, "P03", "07049000", "SEM GTIN", "REPOLHO VERDE KG", "KG", 40m, 180.00m, NItem: 3, SaleAccessKey: saleKey),
-                new FiscalItemInput(cheiroVerdeId, "P04", "07099990", "SEM GTIN", "CHEIRO VERDE IN NATURA UN", "UN", 140m, 406.00m, NItem: 4, SaleAccessKey: saleKey)
+                new FiscalItemInput(skuAlphaId, "P01", "07099990", "SEM GTIN", "UNIDADE PADRAO ALPHA UN", "UN", 10m, 50.00m, NItem: 1, SaleAccessKey: saleKey),
+                new FiscalItemInput(skuBetaId, "P02", "07051100", "SEM GTIN", "UNIDADE PADRAO BETA UN", "UN", 30m, 150.00m, NItem: 2, SaleAccessKey: saleKey),
+                new FiscalItemInput(skuGranelId, "P03", "07049000", "SEM GTIN", "INSUMO GRANEL VERDE KG", "KG", 50m, 400.00m, NItem: 3, SaleAccessKey: saleKey),
+                new FiscalItemInput(skuDeltaId, "P04", "07099990", "SEM GTIN", "UNIDADE PADRAO DELTA UN", "UN", 120m, 600.00m, NItem: 4, SaleAccessKey: saleKey)
             ],
             EmitCnpj: "48921094000172",
             DestCnpj: "51928374000166");
@@ -389,19 +389,19 @@ public class CarbonEngineCoreTests
             TotalNetWeightKg: null, // Devolução sem <pesoL>
             Items:
             [
-                new FiscalItemInput(Guid.NewGuid(), "C01", "07099990", "SEM GTIN", "BERTALHA IN NATURA UN", "UN", 5m, 14.50m, NItem: 1),
-                new FiscalItemInput(Guid.NewGuid(), "C02", "07051100", "SEM GTIN", "ALFACE LISA IN NATURA UN", "UN", 22m, 63.80m, NItem: 2),
-                new FiscalItemInput(Guid.NewGuid(), "C03", "07049000", "SEM GTIN", "REPOLHO VERDE KG", "KG", 24m, 108.00m, NItem: 3),
-                new FiscalItemInput(Guid.NewGuid(), "C04", "07099990", "SEM GTIN", "CHEIRO VERDE IN NATURA UN", "UN", 60m, 174.00m, NItem: 4)
+                new FiscalItemInput(Guid.NewGuid(), "C01", "07099990", "SEM GTIN", "UNIDADE PADRAO ALPHA UN", "UN", 10m, 50.00m, NItem: 1),
+                new FiscalItemInput(Guid.NewGuid(), "C02", "07051100", "SEM GTIN", "UNIDADE PADRAO BETA UN", "UN", 20m, 100.00m, NItem: 2),
+                new FiscalItemInput(Guid.NewGuid(), "C03", "07049000", "SEM GTIN", "INSUMO GRANEL VERDE KG", "KG", 25m, 200.00m, NItem: 3),
+                new FiscalItemInput(Guid.NewGuid(), "C04", "07099990", "SEM GTIN", "UNIDADE PADRAO DELTA UN", "UN", 60m, 300.00m, NItem: 4)
             ],
             EmitCnpj: "51928374000166",
             DestCnpj: "48921094000172");
 
         var factors = new List<EmissionFactorInput>
         {
-            new("DEFAULT", "Hortifrúti Geral", 0.80m, false, 0.85m, 0.08m, 15m)
+            new("DEFAULT", "Categoria Geral", 0.80m, false, 0.85m, 0.08m, 15m)
         };
-        var config = new AuditAnalysisConfigInput(0.13m, 0.21m, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "IN", "NATURA", "UN", "KG" });
+        var config = new AuditAnalysisConfigInput(0.13m, 0.21m, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PADRAO", "UN", "KG" });
 
         var results = analyzer.Analyze(saleNote, returnNote, new Dictionary<Guid, decimal>(), factors, config, 100m);
         Assert.Equal(4, results.Count);
@@ -413,23 +413,23 @@ public class CarbonEngineCoreTests
             Assert.Equal(0m, r.UnitPriceDifference);
         }
 
-        // Cheiro Verde (item[3]) casou corretamente com Cheiro Verde (140 UN @ R$ 2,90) e NÃO com Bertalha (5 UN @ R$ 2,90)!
-        Assert.Equal(cheiroVerdeId, results[3].OriginalSaleItemId);
-        Assert.Equal(2.90m, results[3].SoldUnitPrice);
-        Assert.Equal(2.90m, results[3].ReturnedUnitPrice);
-        Assert.Equal(15.0m, results[3].ReturnedWeightKg); // 60 UN * 0.25 kg/maço = 15 kg (não 60 kg!)
+        // SKU Delta (item[3]) casou corretamente com SKU Delta (120 UN @ R$ 5,00) e NÃO com SKU Alpha (10 UN @ R$ 5,00)!
+        Assert.Equal(skuDeltaId, results[3].OriginalSaleItemId);
+        Assert.Equal(5.00m, results[3].SoldUnitPrice);
+        Assert.Equal(5.00m, results[3].ReturnedUnitPrice);
+        Assert.Equal(15.0m, results[3].ReturnedWeightKg); // 60 UN * 0.25 kg/un (NCM 0709) = 15 kg
     }
 
     [Fact]
-    public void ReturnAuditAnalyzer_Agriao50UnTo43Un_ViaDfeReferenciado_IsConciliated_UnlessGenuinelyExceededByPriorReturn()
+    public void ReturnAuditAnalyzer_PartialUnitReturn_ViaDfeReferenciado_IsConciliated_UnlessGenuinelyExceededByPriorReturn()
     {
-        // Cenário sintético de devolução parcial (AGRIAO IN NATURA UN, NCM 07099990, 50 UN -> 43 UN @ R$ 2,80/UN via <DFeReferenciado>):
-        // 1) Sozinha (previousReturns vazio, sem auto-soma entre blocos), 43 UN (10,75 kg) <= 50 UN (12,50 kg) -> Conciliado (None)!
-        // 2) Se realmente houver outra NF anterior que já devolveu 10 UN (2,50 kg), 10 UN + 43 UN = 53 UN (13,25 kg > 12,50 kg) -> OverReturn!
+        // Cenário sintético de devolução parcial (SKU FRACIONADO LOTE 05, NCM 07099990, 50 UN -> 40 UN @ R$ 4,00/UN via <DFeReferenciado>):
+        // 1) Sozinha (previousReturns vazio, sem auto-soma entre blocos), 40 UN (10,00 kg) <= 50 UN (12,50 kg) -> Conciliado (None)!
+        // 2) Se realmente houver outra NF anterior que já devolveu 16 UN (4,00 kg), 16 UN + 40 UN = 56 UN (14,00 kg > 12,50 kg) -> OverReturn!
         var analyzer = new ReturnAuditAnalyzer();
-        var saleKey = BuildValidAccessKey44("3326114892109400017255001000090005100090005");
-        var retKey = BuildValidAccessKey44("3326115192837400016655001000090056100090056");
-        var agriaoSaleItemId = Guid.NewGuid();
+        var saleKey = BuildValidAccessKey44("3526114892109400017255001000090005100090005");
+        var retKey = BuildValidAccessKey44("3126115192837400016655001000090056100090056");
+        var saleItemId = Guid.NewGuid();
 
         var saleNote = new FiscalNoteInput(
             Id: Guid.NewGuid(),
@@ -437,7 +437,7 @@ public class CarbonEngineCoreTests
             TotalNetWeightKg: null,
             Items:
             [
-                new FiscalItemInput(agriaoSaleItemId, "AGR01", "07099990", "SEM GTIN", "AGRIAO IN NATURA UN", "UN", 50m, 140.00m, NItem: 5, SaleAccessKey: saleKey)
+                new FiscalItemInput(saleItemId, "SKU-05", "07099990", "SEM GTIN", "SKU FRACIONADO LOTE 05 UN", "UN", 50m, 200.00m, NItem: 5, SaleAccessKey: saleKey)
             ],
             EmitCnpj: "48921094000172",
             DestCnpj: "51928374000166");
@@ -450,13 +450,13 @@ public class CarbonEngineCoreTests
             [
                 new FiscalItemInput(
                     Guid.NewGuid(),
-                    "CLI-AGR",
+                    "CLI-05",
                     "07099990",
                     "SEM GTIN",
-                    "AGRIAO IN NATURA UN",
+                    "SKU FRACIONADO LOTE 05 UN",
                     "UN",
-                    43m,
-                    120.40m,
+                    40m,
+                    160.00m,
                     NItem: 1,
                     RefNfeKey: saleKey,
                     RefNfeItem: 5)
@@ -464,20 +464,20 @@ public class CarbonEngineCoreTests
             EmitCnpj: "51928374000166",
             DestCnpj: "48921094000172");
 
-        var factors = new List<EmissionFactorInput> { new("DEFAULT", "Folhosas", 0.80m, false, 0.85m, 0.08m, 15m) };
+        var factors = new List<EmissionFactorInput> { new("DEFAULT", "Unidades Leves", 0.80m, false, 0.85m, 0.08m, 15m) };
         var config = new AuditAnalysisConfigInput(0.13m, 0.21m, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-        // Caso 1: Devolução única de 43 UN contra 50 UN -> Conciliado!
+        // Caso 1: Devolução única de 40 UN contra 50 UN -> Conciliado!
         var singleResult = Assert.Single(analyzer.Analyze(saleNote, returnNoteDfe, new Dictionary<Guid, decimal>(), factors, config, 80m));
         Assert.Equal(ItemMatchStrategy.DfeReferenciado, singleResult.MatchStrategy);
         Assert.Equal(12.5m, singleResult.SoldWeightKg);
-        Assert.Equal(10.75m, singleResult.ReturnedWeightKg);
-        Assert.Equal(2.80m, singleResult.SoldUnitPrice);
-        Assert.Equal(2.80m, singleResult.ReturnedUnitPrice);
+        Assert.Equal(10.0m, singleResult.ReturnedWeightKg);
+        Assert.Equal(4.00m, singleResult.SoldUnitPrice);
+        Assert.Equal(4.00m, singleResult.ReturnedUnitPrice);
         Assert.Equal(AuditDiscrepancyFlags.None, singleResult.DiscrepancyFlags);
 
-        // Caso 2: Devolução anterior legítima de 10 UN (2,50 kg) + 43 UN (10,75 kg) = 53 UN (13,25 kg > 12,50 kg) -> Acumulado > Vendido!
-        var priorReturns = new Dictionary<Guid, decimal> { [agriaoSaleItemId] = 2.50m };
+        // Caso 2: Devolução anterior legítima de 16 UN (4,00 kg) + 40 UN (10,00 kg) = 56 UN (14,00 kg > 12,50 kg) -> Acumulado > Vendido!
+        var priorReturns = new Dictionary<Guid, decimal> { [saleItemId] = 4.00m };
         var cumulativeResult = Assert.Single(analyzer.Analyze(saleNote, returnNoteDfe, priorReturns, factors, config, 80m));
         Assert.True(cumulativeResult.DiscrepancyFlags.HasFlag(AuditDiscrepancyFlags.OverReturn));
     }

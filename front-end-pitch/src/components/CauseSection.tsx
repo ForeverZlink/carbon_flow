@@ -1,89 +1,109 @@
 import { motion } from 'motion/react';
-import { IllustratedFrame } from './IllustratedFrame';
+import { Factory, PackageCheck, Pill, ShoppingBag } from 'lucide-react';
 
-const CAUSE_STORIES = [
+const SECTOR_CARDS = [
   {
-    id: 'fome',
-    kicker: '01 · Combate à fome',
-    title: 'Comida boa não pode apodrecer no baú',
-    description:
-      'Toneladas de alimentos frescos perdem a validade quando uma entrega é recusada. Mostrar onde isso acontece evita o descarte antes que seja tarde.',
-    image: '/src/assets/images/cartoon_food_impact_1795386848755.jpg',
-    alt: 'Ilustração em cartoon de caixas de frutas frescas, pães e verduras sendo preservadas para alimentação',
-    accentClass: 'text-[#EA580C]',
+    code: 'SETOR 01 · FMCG & ATACADO DISTRIBUIDOR',
+    title: 'Bens de Consumo, Higiene, Cosméticos e Varejo',
+    pain: 'Redes varejistas devolvem lotes parciais por divergência de pedido ou avaria de embalagem secundária, cobrando preço cheio sem descontos promocionais da nota mãe.',
+    value:
+      'Conciliação automática de bonificações/descontos (R06), bloqueio de notas sem referência válida e revenda rápida para canais de atacarejo na mesma praça.',
+    metrics: 'CFOP 5202 / 6202 · NCM Cap. 33–34 · Redução direta de glosas comerciais',
+    icon: ShoppingBag,
   },
   {
-    id: 'arvores',
-    kicker: '02 · Florestas de pé',
-    title: 'Menos fumaça no céu, mais mata viva',
-    description:
-      'Diesel queimado em viagem perdida só aumenta a poluição sem entregar nada. Cortar o frete morto equivale a preservar florestas inteiras.',
-    image: '/src/assets/images/cartoon_forest_trees_1795386847150.jpg',
-    alt: 'Ilustração em cartoon de floresta verde vibrante transformando fumaça cinza em ar limpo',
-    accentClass: 'text-[#15803D]',
+    code: 'SETOR 02 · MANUFATURA & REPOSIÇÃO',
+    title: 'Indústria, Autopeças, Materiais e Eletroeletrônicos',
+    pain: 'Devoluções fracionadas de múltiplos distribuidores ao longo de meses dificultam saber se o saldo acumulado de garantias ou retornos já superou a remessa original.',
+    value:
+      'Rastreamento histórico por item exato (<DFeReferenciado>), trava de devolução cumulativa excedente (R04) e auditoria do frete CT-e cobrado no retorno.',
+    metrics: 'CFOP 5411 / 6202 · NCM Cap. 84–87 · Controle estrito de saldo físico-fiscal',
+    icon: Factory,
   },
   {
-    id: 'frete-morto',
-    kicker: '03 · Fim do frete morto',
-    title: 'Chega de caminhão rodando ida e volta à toa',
-    description:
-      'Quando a carga volta, a empresa paga o frete em dobro e o planeta paga com carbono extra. O CarbonEngine aponta exatamente qual rota corrigir.',
-    image: '/src/assets/images/cartoon_dead_freight_1795386848753.jpg',
-    alt: 'Ilustração em cartoon contrastando uma estrada cinzenta com fumaça virando uma rota limpa cercada de verde',
-    accentClass: 'text-[#111D18]',
+    code: 'SETOR 03 · SAÚDE, QUÍMICOS & CADEIA FRIA',
+    title: 'Farmacêutico, Hospitalar e Insumos Termolábeis',
+    pain: 'Atrasos em doca ou recusa parcial em rotas longas comprometem a estabilidade térmica de alto valor agregado e geram custo elevado de logística reversa dedicada.',
+    value:
+      'Monitoramento de janela crítica de estabilidade, priorização de transferência para operadores climatizados próximos e trilha completa para compliance regulatório.',
+    metrics: 'NCM Cap. 29–30 · Controle de excursão térmica · Proteção de margem alta',
+    icon: Pill,
+  },
+  {
+    code: 'SETOR 04 · AGROINDÚSTRIA, BEBIDAS & PERECÍVEIS',
+    title: 'Alimentos, Bebidas, Laticínios e Proteínas',
+    pain: 'Quando um carregamento de giro rápido volta ao CD, a empresa perde o produto por vida útil curta, paga frete dobrado e multiplica emissões de metano e diesel.',
+    value:
+      'Roteirização imediata para compradores secundários em raio isócrono ou formalização jurídica instantânea (Lei 14.016/2020) com crédito auditável de Escopo 3.',
+    metrics: 'NCM Cap. 02–22 · Giro crítico · Zero perda integral de carga recusada',
+    icon: PackageCheck,
   },
 ];
 
 export function CauseSection() {
   return (
-    <section id="causa" className="relative py-20 sm:py-28">
+    <section id="setores" className="relative py-20 sm:py-28 bg-white border-b border-slate-900/10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          className="max-w-3xl space-y-3"
-        >
-          <p className="text-sm font-extrabold text-[#15803D]">Por que isso importa</p>
-          <h2 className="text-balance text-3xl sm:text-5xl font-extrabold tracking-tight text-[#111D18] leading-[1.06]">
-            Quando um caminhão volta com a carga, o prejuízo bate três vezes.
-          </h2>
-        </motion.div>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl space-y-3">
+            <p className="font-mono text-xs font-semibold uppercase tracking-widest text-emerald-700">
+              03 · Aplicabilidade Multi-Setorial
+            </p>
+            <h2 className="text-balance text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 leading-[1.1]">
+              Um motor fiscal e logístico horizontal para qualquer cadeia B2B com devoluções.
+            </h2>
+          </div>
+          <p className="max-w-md text-sm leading-relaxed text-slate-600">
+            Como os parâmetros de conversão, criticidade e fatores de emissão são configuráveis por{' '}
+            <span className="font-mono text-xs text-slate-900">NCM</span>, a mesma infraestrutura
+            atende desde bens duráveis até cargas refrigeradas críticas.
+          </p>
+        </div>
 
-        <div className="mt-12 grid grid-cols-1 gap-8 lg:grid-cols-3">
-          {CAUSE_STORIES.map((story, idx) => (
-            <motion.article
-              key={story.id}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.45, delay: idx * 0.08, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -5 }}
-              className="group flex flex-col overflow-hidden rounded-2xl border-2 border-[#111D18] bg-white editorial-shadow-sm"
-            >
-              <div className="border-b-2 border-[#111D18]">
-                <IllustratedFrame
-                  src={story.image}
-                  alt={story.alt}
-                  aspectClass="aspect-[4/3]"
-                  fallbackTitle={story.title}
-                />
-              </div>
+        <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
+          {SECTOR_CARDS.map((sector, idx) => {
+            const Icon = sector.icon;
+            return (
+              <motion.article
+                key={sector.code}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.4, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-col justify-between rounded-2xl border border-slate-900/12 bg-[#F7F6F2] p-6 sm:p-7 hover:border-slate-900/30 transition-colors"
+              >
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      {sector.code}
+                    </span>
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-900">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                  </div>
 
-              <div className="flex flex-1 flex-col p-6 space-y-2.5">
-                <p className={`text-xs font-extrabold tracking-wide ${story.accentClass}`}>
-                  {story.kicker}
-                </p>
-                <h3 className="text-xl font-extrabold text-[#111D18] leading-snug">
-                  {story.title}
-                </h3>
-                <p className="text-sm sm:text-base leading-relaxed text-[#111D18]/75">
-                  {story.description}
-                </p>
-              </div>
-            </motion.article>
-          ))}
+                  <h3 className="text-lg sm:text-xl font-bold text-slate-950 leading-snug">
+                    {sector.title}
+                  </h3>
+
+                  <div className="space-y-2.5 text-sm leading-relaxed">
+                    <p className="text-slate-600">
+                      <strong className="font-semibold text-slate-900">Gargalo atual:</strong>{' '}
+                      {sector.pain}
+                    </p>
+                    <p className="text-slate-700">
+                      <strong className="font-semibold text-emerald-800">Atuação CarbonFlow:</strong>{' '}
+                      {sector.value}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-6 border-t border-slate-900/10 pt-3.5">
+                  <p className="font-mono text-[11px] text-slate-500">{sector.metrics}</p>
+                </div>
+              </motion.article>
+            );
+          })}
         </div>
       </div>
     </section>

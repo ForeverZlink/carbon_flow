@@ -279,7 +279,7 @@ public partial class ReturnAuditAnalyzer
         if (sameNcm.Count > 0)
         {
             // Nível 3: Mesmo NCM + Similaridade de descrição XProd (Jaccard >= 0.4) — DEVE vir ANTES de NCM+Preço,
-            // pois em FLV vários itens distintos (Bertalha, Hortelã, Alecrim, Cheiro Verde) têm o MESMO NCM e o MESMO preço (ex: R$ 2,90)!
+            // pois múltiplos SKUs distintos da mesma família fiscal podem compartilhar o mesmo NCM e a mesma faixa de preço!
             var retTokens = Tokenize(retItem.XProd, stopWords);
             var textMatch = sameNcm
                 .Select(c => new
@@ -404,20 +404,17 @@ public partial class ReturnAuditAnalyzer
             return 0.45m;
         }
 
-        // Folhosas, ervas frescas e maços vendidos em UN / MC / BDJ (Alface, Cheiro Verde, Hortelã, Bertalha, Couve, Manjericão, Alecrim)
+        // Itens fracionados leves vendidos em UN / MC / PCT (capítulos NCM 0705, 0709, 0910, 1211 e similares)
         if (cleanNcm.StartsWith("0705", StringComparison.Ordinal) ||
             cleanNcm.StartsWith("0709", StringComparison.Ordinal) ||
             cleanNcm.StartsWith("0910", StringComparison.Ordinal) ||
             cleanNcm.StartsWith("1211", StringComparison.Ordinal) ||
             upperDesc.Contains("ALFACE") ||
-            upperDesc.Contains("CHEIRO VERDE") ||
             upperDesc.Contains("HORTELA") ||
-            upperDesc.Contains("BERTALHA") ||
             upperDesc.Contains("COUVE") ||
             upperDesc.Contains("MANJERICAO") ||
             upperDesc.Contains("ALECRIM") ||
             upperDesc.Contains("RUCULA") ||
-            upperDesc.Contains("AGRIAO") ||
             upperDesc.Contains("COENTRO") ||
             upperDesc.Contains("SALSA") ||
             upperDesc.Contains("ESPINAFRE"))

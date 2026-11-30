@@ -150,7 +150,7 @@ public sealed partial class CarbonApplicationService(
         new("rec-rio-03", "Cozinha Industrial Carioca — Jacarepaguá", "COZINHA", -22.9486, -43.3591, "Rio de Janeiro - RJ", "Estr. dos Bandeirantes, 4800 - Rio de Janeiro/RJ", 2600m),
         new("rec-rio-04", "Banco de Alimentos Herbert de Souza — Niterói", "BANCO_ALIMENTOS", -22.8858, -43.1153, "Niterói - RJ", "Rua Barão do Amazonas, 318 - Centro, Niterói/RJ", 3000m),
         new("rec-rio-05", "Ecoparque Caju — Compostagem Orgânica", "COMPOSTAGEM", -22.8803, -43.2219, "Rio de Janeiro - RJ", "Rua Carlos Seidl, 1180 - Caju, Rio de Janeiro/RJ", 12000m),
-        new("rec-ter-01", "CEASA-RJ Entreposto Teresópolis", "ATACAREJO", -22.4123, -42.9656, "Teresópolis - RJ", "Estrada Rio-Bahia, km 81 - Teresópolis/RJ", 4000m)
+        new("rec-mg-01", "CEASAMinas Contagem — Entreposto Central MG", "ATACAREJO", -19.8858, -44.0419, "Contagem - MG", "BR-040, km 688 - Kennedy, Contagem/MG", 6500m)
     ];
 
     // ========================================================================
