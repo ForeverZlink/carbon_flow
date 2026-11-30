@@ -115,13 +115,11 @@ O script faz tudo sozinho:
    ```bash
    docker compose up -d
    ```
-2. **Rodar a API .NET 9:**
+2. **Rodar a API .NET 9** *(as migrations EF Core e os seeds de receptores rodam automaticamente no startup)*:
    ```bash
    cd backend
-   dotnet ef database update --project src/CarbonEngine.Infrastructure --startup-project src/CarbonEngine.Api --connection "Host=localhost;Port=5432;Database=carbon_flow;Username=postgres;Password=postgres"
-   ConnectionStrings__POSTGRES_CONNECTION="Host=localhost;Port=5432;Database=carbon_flow;Username=postgres;Password=postgres" dotnet run --project src/CarbonEngine.Api
+   dotnet run --project src/CarbonEngine.Api
    ```
-   *(No PowerShell do Windows, defina `$env:ConnectionStrings__POSTGRES_CONNECTION="Host=localhost;Port=5432;Database=carbon_flow;Username=postgres;Password=postgres"` antes do `dotnet run`.)*
 3. **Rodar o Front-end Principal:**
    ```bash
    cd frontend
@@ -166,4 +164,4 @@ cd frontend && npm test
 ## Privacidade & Segurança
 
 - **Zero dados reais de terceiros:** todos os XMLs em `demo_data/`, mocks e testes unitários utilizam exclusivamente CNPJs, chaves e empresas **100% sintéticas**.
-- **Credenciais e Segredos:** arquivos locais (`.env*`, `appsettings.Development.json`, certificados `*.pfx/*.key`) são bloqueados no `.gitignore`. O valor padrão de `Security:HmacSecret` presente em `appsettings.json` e `carbonApi.ts` existe **exclusivamente para facilitar a execução local de demonstração** e deve ser substituído via variáveis de ambiente (`Security__HmacSecret` e `VITE_HMAC_SECRET`) em ambientes de produção.
+- **Credenciais e Segredos:** arquivos locais (`.env*`, `appsettings.Development.json`, certificados `*.pfx/*.key`) são bloqueados no `.gitignore`. Os valores padrão de `POSTGRES_CONNECTION` (`postgres/postgres` para o container Docker local) e `Security:HmacSecret` existem **exclusivamente para execução local zero-config no hackathon** e devem ser sobrescritos via variáveis de ambiente (`ConnectionStrings__POSTGRES_CONNECTION`, `Security__HmacSecret` e `VITE_HMAC_SECRET`) em produção. Para testar endpoints diretamente pelo Swagger sem gerar assinatura HMAC manualmente, basta iniciar a API com `Security__HmacEnabled=false`.

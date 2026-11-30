@@ -44,9 +44,19 @@ artifacts/
 # Segredos e variáveis locais (não suba senhas ou connection strings!)
 appsettings.Development.json
 appsettings.Local.json
+appsettings.*.local.json
 .env
+.env.*
+!.env.example
 *.pfx
+*.p12
+*.pem
+*.cer
 *.key
+*.tmp
+*.bak
+lotes_reais/
+xml_privados/
 
 # Lixo de Sistema Operacional
 .DS_Store

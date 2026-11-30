@@ -20,6 +20,9 @@ public static class DatabaseBootstrapExtensions
 
         try
         {
+            // Aplica migrations pendentes do EF Core automaticamente no startup (permite subir via Docker sem precisar do dotnet-ef)
+            await db.Database.MigrateAsync();
+
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TABLE IF NOT EXISTS secondary_receivers (
                     id uuid PRIMARY KEY,
