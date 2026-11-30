@@ -15,10 +15,10 @@ namespace CarbonEngine.Api.Endpoints;
 
 public static class IngestionEndpoints
 {
-    private const long MaxUploadBytes = 200L * 1024 * 1024;        // tamanho do .zip
+    private const long MaxUploadBytes = 50L * 1024 * 1024;         // tamanho máx. do .zip (proteção anti-DoS)
     private const long MaxEntryBytes = 5L * 1024 * 1024;           // por XML descompactado
-    private const long MaxTotalBytes = 500L * 1024 * 1024;         // soma descompactada
-    private const int MaxEntries = 50_000;
+    private const long MaxTotalBytes = 100L * 1024 * 1024;         // soma descompactada por lote em memória
+    private const int MaxEntries = 5_000;
 
     public static void MapIngestionEndpoints(this IEndpointRouteBuilder app)
     {

@@ -187,7 +187,7 @@ describe('carbonApi — Alternância estrita entre API Real e Mock', () => {
     expect(blocks[0].freightCtes[0].vTPrest).toBe(420.5);
   });
 
-  it('assina automaticamente as requisições com cabeçalhos HMAC-SHA256 (X-Timestamp e X-Signature)', async () => {
+  it('assina automaticamente as requisições com cabeçalhos HMAC-SHA256 (X-Timestamp, X-Nonce e X-Signature)', async () => {
     setApiSourceMode('API');
 
     let capturedHeaders: Record<string, string> = {};
@@ -199,12 +199,14 @@ describe('carbonApi — Alternância estrita entre API Real e Mock', () => {
     await listarLineageBlocks();
 
     expect(capturedHeaders['X-Timestamp']).toMatch(/^\d+$/);
+    expect(capturedHeaders['X-Nonce']).toBeTruthy();
     expect(capturedHeaders['X-Signature']).toMatch(/^[0-9a-f]{64}$/);
 
     const expected = await computeHmacSignature(
       'GET',
       '/api/v1/audits/lineage-blocks',
-      capturedHeaders['X-Timestamp']
+      capturedHeaders['X-Timestamp'],
+      { nonce: capturedHeaders['X-Nonce'] }
     );
     expect(capturedHeaders['X-Signature']).toBe(expected.signature);
   });

@@ -148,7 +148,7 @@ export const DockCheckinModal: React.FC<DockCheckinModalProps> = ({
       );
       setMeasuredTempC(9.5);
       setSanitaryCondition('HUMAN_CONSUMPTION');
-      setVehiclePlate('FGH-4A89');
+      setVehiclePlate('DEM-0A01');
       setRomaneioNumber(`ROM-${block.parentSaleNfe.nNF}`);
       setInspectorName('Conferência Portaria CD');
       setNotes('');

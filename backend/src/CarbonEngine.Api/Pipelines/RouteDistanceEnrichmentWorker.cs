@@ -16,6 +16,7 @@ namespace CarbonEngine.Api.Pipelines;
 public sealed class RouteDistanceEnrichmentWorker(
     IServiceScopeFactory scopeFactory,
     IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
     ILogger<RouteDistanceEnrichmentWorker> logger) : BackgroundService
 {
     private const int BatchSize = 5;
@@ -24,6 +25,14 @@ public sealed class RouteDistanceEnrichmentWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!configuration.GetValue<bool>("Routing:EnableExternalOsrm", false))
+        {
+            logger.LogInformation(
+                "RouteDistanceEnrichmentWorker em modo offline (Routing:EnableExternalOsrm=false). " +
+                "Distâncias calculadas localmente via catálogo IBGE/CEP sem envio de coordenadas a terceiros.");
+            return;
+        }
+
         try
         {
             await Task.Delay(InitialDelay, stoppingToken);
@@ -75,16 +84,20 @@ public sealed class RouteDistanceEnrichmentWorker(
         var httpClient = httpClientFactory.CreateClient("OsrmEnrichment");
         var updatedCount = 0;
 
+        var osrmBaseUrl = (configuration["Routing:OsrmBaseUrl"] ?? "https://router.project-osrm.org").TrimEnd('/');
+
         foreach (var route in pendingRoutes)
         {
             if (ct.IsCancellationRequested) break;
 
+            // Pseudonimização geográfica (LGPD): arredonda para 3 casas (~110m) antes de consultar roteador externo
             var roadKm = await TryFetchOsrmDistanceKmAsync(
                 httpClient,
-                route.OriginLat,
-                route.OriginLon,
-                route.DestinationLat,
-                route.DestinationLon,
+                osrmBaseUrl,
+                Math.Round(route.OriginLat, 3),
+                Math.Round(route.OriginLon, 3),
+                Math.Round(route.DestinationLat, 3),
+                Math.Round(route.DestinationLon, 3),
                 ct);
 
             if (roadKm.HasValue)
@@ -117,6 +130,7 @@ public sealed class RouteDistanceEnrichmentWorker(
 
     private static async Task<decimal?> TryFetchOsrmDistanceKmAsync(
         HttpClient httpClient,
+        string osrmBaseUrl,
         double origLat,
         double origLon,
         double destLat,
@@ -130,7 +144,7 @@ public sealed class RouteDistanceEnrichmentWorker(
 
             var url = string.Create(
                 CultureInfo.InvariantCulture,
-                $"https://router.project-osrm.org/route/v1/driving/{origLon},{origLat};{destLon},{destLat}?overview=false");
+                $"{osrmBaseUrl}/route/v1/driving/{origLon},{origLat};{destLon},{destLat}?overview=false");
 
             var response = await httpClient.GetFromJsonAsync<OsrmResponse>(url, timeoutCts.Token);
             var meters = response?.Routes?.FirstOrDefault()?.Distance;

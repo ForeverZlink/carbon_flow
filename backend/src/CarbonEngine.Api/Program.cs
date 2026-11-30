@@ -16,16 +16,17 @@ using CarbonEngine.Infrastructure.Persistence;
 using CarbonEngine.Infrastructure.Repositories;
 using CarbonEngine.Intelligence.Services;
 using CarbonEngine.Queues;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Limite de upload para ZIPs grandes de notas fiscais
+// Limite de upload alinhado ao endpoint de ingestão (50 MB máx. contra exaustão de memória)
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.Limits.MaxRequestBodySize = 200 * 1024 * 1024; // 200 MB
+    options.Limits.MaxRequestBodySize = 50 * 1024 * 1024; // 50 MB
 });
 
 // Registra o middleware de log de requisições HTTP (status code, tempo e rota sem vazar payload XML)
@@ -45,7 +46,7 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddMemoryCache();
 
 // Filas, Repositórios, Workers e Serviços de Domínio existentes (mantidos intactos)
-builder.Services.AddSingleton<IFiscalIngestionQueue>(_ => new FiscalIngestionQueue(capacity: 10_000));
+builder.Services.AddSingleton<IFiscalIngestionQueue>(_ => new FiscalIngestionQueue(capacity: 2_500));
 builder.Services.AddScoped<IFiscalDocumentRepository, FiscalDocumentRepository>();
 builder.Services.AddHostedService<FiscalIngestionWorker>();
 builder.Services.AddFiscalParser();
@@ -66,8 +67,39 @@ builder.Services.AddScoped<ICarbonApplicationService, CarbonApplicationService>(
 
 builder.Services.AddSignalR();
 
+// CORS restritivo (OWASP A05): aceita apenas origens explícitas em Cors:AllowedOrigins e loopback local (quando habilitado)
+var configuredOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var allowedOriginSet = new HashSet<string>(
+    configuredOrigins.Where(o => !string.IsNullOrWhiteSpace(o)).Select(o => o.Trim().TrimEnd('/')),
+    StringComparer.OrdinalIgnoreCase);
+var allowLoopbackOrigins = builder.Environment.IsDevelopment() ||
+    builder.Configuration.GetValue<bool>("Cors:AllowLoopback", true);
+
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
-    p.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+    p.SetIsOriginAllowed(origin =>
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return false;
+        var normalized = origin.Trim().TrimEnd('/');
+        if (allowedOriginSet.Contains(normalized)) return true;
+        if (allowLoopbackOrigins &&
+            Uri.TryCreate(normalized, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+            uri.IsLoopback)
+        {
+            return true;
+        }
+        return false;
+    })
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
+
+// Suporte opcional e seguro a proxy reverso (Cloudflare / Nginx / Render) para Rate Limiting fiel por IP real
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+});
 
 // Rate Limiting nativo (.NET 9): política ampla para leitura + política restrita para upload/reprocessamento pesado
 builder.Services.AddRateLimiter(options =>
@@ -154,6 +186,12 @@ await app.EnsureAuxiliaryTablesAndSeedsAsync();
 
 // Middleware global de ProblemDetails (RFC 7807)
 app.UseExceptionHandler();
+
+// Só confia em X-Forwarded-For quando explicitamente atrás de proxy reverso controlado (evita spoofing de IP)
+if (app.Configuration.GetValue<bool>("Security:TrustForwardedHeaders", false))
+{
+    app.UseForwardedHeaders();
+}
 
 // Middleware para logar as chamadas HTTP que chegam na API
 app.UseHttpLogging();

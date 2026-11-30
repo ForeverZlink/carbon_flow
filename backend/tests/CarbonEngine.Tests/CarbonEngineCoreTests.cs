@@ -135,6 +135,17 @@ public class CarbonEngineCoreTests
         // Hexadecimal inválido deve falhar sem lançar exceção
         var badHex = HmacSignatureHelper.Validate(secret, method, path, ts, "zz-not-hex", nowUnixSeconds: now);
         Assert.False(badHex.IsValid);
+
+        // Formato estendido (Query String + X-Nonce + X-Content-Sha256) deve bloquear adulteração de query, nonce ou body
+        const string postPathWithQuery = "/api/v1/audits/returns?page=1&status=DIVERGENTE";
+        const string nonce = "b8c4f1d2-9a30-4e55-8f11-001122334455";
+        const string bodyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+        var extSig = HmacSignatureHelper.ComputeSignatureHex(secret, "POST", postPathWithQuery, ts, nonce, bodyHash);
+        Assert.True(HmacSignatureHelper.Validate(secret, "POST", postPathWithQuery, ts, extSig, now, 300, nonce, bodyHash).IsValid);
+        Assert.False(HmacSignatureHelper.Validate(secret, "POST", "/api/v1/audits/returns?page=1&status=OK", ts, extSig, now, 300, nonce, bodyHash).IsValid);
+        Assert.False(HmacSignatureHelper.Validate(secret, "POST", postPathWithQuery, ts, extSig, now, 300, "other-nonce", bodyHash).IsValid);
+        Assert.False(HmacSignatureHelper.Validate(secret, "POST", postPathWithQuery, ts, extSig, now, 300, nonce, "0000000000000000000000000000000000000000000000000000000000000000").IsValid);
     }
 
     [Fact]
@@ -347,9 +358,8 @@ public class CarbonEngineCoreTests
     [Fact]
     public void ReturnAuditAnalyzer_MixedKgAndUnItems_WithPartialSalePesoL_DoesNotProduceFalseOverReturnOr6831Price()
     {
-        // Reproduz exatamente o cenário real da NF #260650:
-        // A venda tem itens em UN (Bertalha, Alface, Cheiro Verde a R$ 2,90/UN) + Repolho em KG (40 KG a R$ 4,50/KG),
-        // e o ERP preencheu <pesoL> na venda apenas com os itens em KG (ex: 40 kg), enquanto a devolução veio sem <pesoL>.
+        // Cenário sintético de venda mista: itens em UN (Bertalha, Alface, Cheiro Verde a R$ 2,90/UN) + Repolho em KG (40 KG a R$ 4,50/KG),
+        // onde o ERP preencheu <pesoL> na venda apenas com os itens em KG (ex: 40 kg), enquanto a devolução veio sem <pesoL>.
         var analyzer = new ReturnAuditAnalyzer();
         var saleKey = BuildValidAccessKey44("3326114892109400017255001000090005100090005");
         var retKey = BuildValidAccessKey44("3326115192837400016655001000090050100090050");
@@ -413,7 +423,7 @@ public class CarbonEngineCoreTests
     [Fact]
     public void ReturnAuditAnalyzer_Agriao50UnTo43Un_ViaDfeReferenciado_IsConciliated_UnlessGenuinelyExceededByPriorReturn()
     {
-        // Reproduz exatamente o cenário real da NF #18056 (AGRIAO IN NATURA UN, NCM 07099990, 50 UN -> 43 UN @ R$ 2,80/UN via <DFeReferenciado>):
+        // Cenário sintético de devolução parcial (AGRIAO IN NATURA UN, NCM 07099990, 50 UN -> 43 UN @ R$ 2,80/UN via <DFeReferenciado>):
         // 1) Sozinha (previousReturns vazio, sem auto-soma entre blocos), 43 UN (10,75 kg) <= 50 UN (12,50 kg) -> Conciliado (None)!
         // 2) Se realmente houver outra NF anterior que já devolveu 10 UN (2,50 kg), 10 UN + 43 UN = 53 UN (13,25 kg > 12,50 kg) -> OverReturn!
         var analyzer = new ReturnAuditAnalyzer();
@@ -432,7 +442,7 @@ public class CarbonEngineCoreTests
             EmitCnpj: "48921094000172",
             DestCnpj: "51928374000166");
 
-        var returnNote18056 = new FiscalNoteInput(
+        var returnNoteDfe = new FiscalNoteInput(
             Id: Guid.NewGuid(),
             AccessKey: retKey,
             TotalNetWeightKg: null,
@@ -458,7 +468,7 @@ public class CarbonEngineCoreTests
         var config = new AuditAnalysisConfigInput(0.13m, 0.21m, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
         // Caso 1: Devolução única de 43 UN contra 50 UN -> Conciliado!
-        var singleResult = Assert.Single(analyzer.Analyze(saleNote, returnNote18056, new Dictionary<Guid, decimal>(), factors, config, 80m));
+        var singleResult = Assert.Single(analyzer.Analyze(saleNote, returnNoteDfe, new Dictionary<Guid, decimal>(), factors, config, 80m));
         Assert.Equal(ItemMatchStrategy.DfeReferenciado, singleResult.MatchStrategy);
         Assert.Equal(12.5m, singleResult.SoldWeightKg);
         Assert.Equal(10.75m, singleResult.ReturnedWeightKg);
@@ -468,7 +478,7 @@ public class CarbonEngineCoreTests
 
         // Caso 2: Devolução anterior legítima de 10 UN (2,50 kg) + 43 UN (10,75 kg) = 53 UN (13,25 kg > 12,50 kg) -> Acumulado > Vendido!
         var priorReturns = new Dictionary<Guid, decimal> { [agriaoSaleItemId] = 2.50m };
-        var cumulativeResult = Assert.Single(analyzer.Analyze(saleNote, returnNote18056, priorReturns, factors, config, 80m));
+        var cumulativeResult = Assert.Single(analyzer.Analyze(saleNote, returnNoteDfe, priorReturns, factors, config, 80m));
         Assert.True(cumulativeResult.DiscrepancyFlags.HasFlag(AuditDiscrepancyFlags.OverReturn));
     }
 }

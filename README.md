@@ -161,7 +161,18 @@ cd frontend && npm test
 
 ---
 
-## Privacidade & Segurança
+## Privacidade, Conformidade LGPD & Segurança (AppSec)
 
-- **Zero dados reais de terceiros:** todos os XMLs em `demo_data/`, mocks e testes unitários utilizam exclusivamente CNPJs, chaves e empresas **100% sintéticas**.
-- **Credenciais e Segredos:** arquivos locais (`.env*`, `appsettings.Development.json`, certificados `*.pfx/*.key`) são bloqueados no `.gitignore`. Os valores padrão de `POSTGRES_CONNECTION` (`postgres/postgres` para o container Docker local) e `Security:HmacSecret` existem **exclusivamente para execução local zero-config no hackathon** e devem ser sobrescritos via variáveis de ambiente (`ConnectionStrings__POSTGRES_CONNECTION`, `Security__HmacSecret` e `VITE_HMAC_SECRET`) em produção. Para testar endpoints diretamente pelo Swagger sem gerar assinatura HMAC manualmente, basta iniciar a API com `Security__HmacEnabled=false`.
+- **Dados 100% Sintéticos e Matematicamente Anonimizados (LGPD):**
+  - Todos os **CNPJs** utilizados nos XMLs de demonstração (`demo_data/`), mocks e testes unitários foram gerados com dígito verificador **Módulo 11 intencionalmente inválido** — garantindo matematicamente **colisão zero** com empresas reais registradas na Receita Federal.
+  - Telefones de contato utilizam a faixa fictícia `(DD) 0000-00XX` e placas veiculares de demonstração seguem o padrão sintético `DEM-0A01`.
+  - Referências a entrepostos públicos e bancos de alimentos (ex.: CEASA, CEAGESP, SESC Mesa Brasil, COMLURB) possuem caráter **estritamente ilustrativo e acadêmico** para simulação logística no hackathon, sem representar vínculo comercial ou dados operacionais de terceiros.
+- **Geolocalização Offline por Padrão (Zero Vazamento para Terceiros):**
+  - O cálculo de distâncias e coordenadas opera **100% offline** via catálogo local do IBGE (5.570 municípios) e faixas de CEP (`Routing:EnableExternalOsrm=false` por padrão), evitando o envio automático de coordenadas logísticas para servidores externos. Caso habilitado opcionalmente, o worker aplica pseudonimização geográfica (arredondamento de precisão).
+- **Defesas AppSec (OWASP) Ativas na API:**
+  - **Proteção contra XXE / XML Bomb & Limites de Memória:** leitura de XMLs com `DtdProcessing.Prohibit`, `XmlResolver = null` e teto estrito de descompactação por lote.
+  - **Integridade HMAC-SHA256 Estendida + Anti-Replay:** validação em tempo constante (`FixedTimeEquals`) cobrindo `/api/*` e `/hubs/*`, assinando `METHOD + PATH + QUERY_STRING + TIMESTAMP + X-Nonce + X-Content-Sha256` (hash SHA-256 do payload JSON) com bloqueio de replay de nonces em memória e tokens descartáveis (*one-time nonce*) para streams SSE.
+  - **CORS Restritivo & Rate Limiting:** origens restritas a `Cors:AllowedOrigins` (e loopback em desenvolvimento), com suporte configurável a `ForwardedHeaders` (`Security:TrustForwardedHeaders`) para operação segura atrás de proxies reversos.
+- **Credenciais de Desenvolvimento vs. Produção:**
+  - Arquivos sensíveis locais (`.env*`, `appsettings.Development.json`, certificados `*.pfx/*.key`) são bloqueados no `.gitignore`.
+  - Os valores padrão de `POSTGRES_CONNECTION` (`postgres/postgres`) e `Security:HmacSecret` existem **exclusivamente para execução local zero-config pelos avaliadores**. Em ambientes produtivos públicos, sobrescreva `ConnectionStrings__POSTGRES_CONNECTION`, `Security__HmacSecret`, `Cors__AllowLoopback=false` e utilize autenticação de identidade por sessão/usuário (OAuth2/OIDC + BFF/API Gateway) para não expor segredos simétricos no bundle cliente. Para testar rotas diretamente pelo Swagger local sem assinar cabeçalhos, inicie a API com `Security__HmacEnabled=false`.

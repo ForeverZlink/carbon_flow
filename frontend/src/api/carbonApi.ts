@@ -287,18 +287,69 @@ function extractPathname(fullUrl: string): string {
   }
 }
 
+function extractPathAndQuery(fullUrl: string): string {
+  try {
+    const parsed = new URL(fullUrl, 'http://localhost');
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return fullUrl.startsWith('/') ? fullUrl : `/${fullUrl}`;
+  }
+}
+
+function generateRequestNonce(): string {
+  if (
+    typeof globalThis.crypto !== 'undefined' &&
+    typeof globalThis.crypto.randomUUID === 'function'
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function computeSha256Hex(rawText: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(rawText)
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export interface HmacSignatureOptions {
+  nonce?: string;
+  bodySha256?: string;
+  secretOverride?: string;
+}
+
 export async function computeHmacSignature(
   method: string,
-  pathname: string,
+  pathAndQuery: string,
   timestampSec?: string | number,
-  secretOverride?: string
+  optionsOrSecret?: string | HmacSignatureOptions
 ): Promise<{ timestamp: string; signature: string }> {
-  const ts = String(timestampSec ?? Math.floor(Date.now() / 1000));
+  const ts = String(timestampSec ?? Math.floor(Date.now() / 1000)).trim();
   const cleanMethod = (method || 'GET').trim().toUpperCase();
-  const cleanPath = pathname.trim() || '/';
-  const payload = `${cleanMethod}\n${cleanPath}\n${ts}`;
+  const cleanPath = pathAndQuery.trim() || '/';
 
-  const secret = secretOverride ?? resolveHmacSecret();
+  const opts: HmacSignatureOptions =
+    typeof optionsOrSecret === 'string'
+      ? { secretOverride: optionsOrSecret }
+      : (optionsOrSecret ?? {});
+
+  const cleanNonce = opts.nonce?.trim() ?? '';
+  const cleanBodyHash = opts.bodySha256?.trim().toLowerCase() ?? '';
+
+  const payload =
+    cleanNonce.length === 0 && cleanBodyHash.length === 0
+      ? `${cleanMethod}\n${cleanPath}\n${ts}`
+      : `${cleanMethod}\n${cleanPath}\n${ts}\n${cleanNonce}\n${cleanBodyHash}`;
+
+  const secret = opts.secretOverride ?? resolveHmacSecret();
   const key = await getHmacCryptoKey(secret);
   const sigBuffer = await globalThis.crypto.subtle.sign(
     'HMAC',
@@ -314,14 +365,32 @@ export async function computeHmacSignature(
 
 async function buildHmacHeaders(
   method: string,
-  fullUrl: string
+  fullUrl: string,
+  rawJsonBody?: string
 ): Promise<Record<string, string>> {
-  const pathname = extractPathname(fullUrl);
-  const { timestamp, signature } = await computeHmacSignature(method, pathname);
-  return {
+  const pathAndQuery = extractPathAndQuery(fullUrl);
+  const nonce = generateRequestNonce();
+  const bodySha256 =
+    typeof rawJsonBody === 'string'
+      ? await computeSha256Hex(rawJsonBody)
+      : undefined;
+
+  const { timestamp, signature } = await computeHmacSignature(
+    method,
+    pathAndQuery,
+    undefined,
+    { nonce, bodySha256 }
+  );
+
+  const headers: Record<string, string> = {
     'X-Timestamp': timestamp,
+    'X-Nonce': nonce,
     'X-Signature': signature,
   };
+  if (bodySha256) {
+    headers['X-Content-Sha256'] = bodySha256;
+  }
+  return headers;
 }
 
 async function fetchApiJson<T>(
@@ -341,7 +410,9 @@ async function fetchApiJson<T>(
     const headers: Record<string, string> = isFormData
       ? {}
       : { 'Content-Type': 'application/json' };
-    const hmacHeaders = await buildHmacHeaders(method, url);
+    const rawJsonBody =
+      typeof init?.body === 'string' ? init.body : undefined;
+    const hmacHeaders = await buildHmacHeaders(method, url, rawJsonBody);
 
     const response = await fetch(url, {
       ...init,
@@ -1225,13 +1296,18 @@ class CarbonEventBus extends EventTarget {
       return;
     }
     const streamUrl = `${apiBaseUrl}/dock-refusals/stream`;
-    void computeHmacSignature('GET', extractPathname(streamUrl))
+    const sseNonce = generateRequestNonce();
+    void computeHmacSignature('GET', extractPathname(streamUrl), undefined, {
+      nonce: sseNonce,
+    })
       .then(({ timestamp, signature }) => {
         if (this.sseSource || apiSourceMode !== 'API') return;
         try {
           const signedUrl = `${streamUrl}?ts=${encodeURIComponent(
             timestamp
-          )}&sig=${encodeURIComponent(signature)}`;
+          )}&nonce=${encodeURIComponent(sseNonce)}&sig=${encodeURIComponent(
+            signature
+          )}`;
           const source = new EventSource(signedUrl);
           source.addEventListener('DEMO_RECUSA_DOCA', (evt) => {
             try {
@@ -3034,8 +3110,9 @@ export async function uploadZipIngestao(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url, true);
     xhr.timeout = 120000;
-    xhr.setRequestHeader('X-Timestamp', hmacHeaders['X-Timestamp']);
-    xhr.setRequestHeader('X-Signature', hmacHeaders['X-Signature']);
+    for (const [headerName, headerValue] of Object.entries(hmacHeaders)) {
+      xhr.setRequestHeader(headerName, headerValue);
+    }
 
     onProgress?.(5, 'uploading');
 

@@ -6,32 +6,60 @@ namespace CarbonEngine.Core.Security;
 public readonly record struct HmacValidationResult(bool IsValid, string? ErrorMessage = null);
 
 /// <summary>
-/// Utilitário de assinatura e verificação HMAC-SHA256 com proteção anti-replay (janela de tempo)
-/// e comparação em tempo constante (CryptographicOperations.FixedTimeEquals).
-/// Formato canônico: "{METHOD_UPPER}\n{PATH}\n{TIMESTAMP_UNIX}"
+/// Utilitário de assinatura e verificação HMAC-SHA256 com proteção anti-replay (janela temporal + nonce opcional),
+/// integridade de Query String / JSON Body (SHA-256 opcional) e comparação em tempo constante.
+/// Formatos canônicos:
+/// - Básico (legado/CLI): "{METHOD_UPPER}\n{PATH_AND_QUERY}\n{TIMESTAMP_UNIX}"
+/// - Estendido (SPA/anti-replay): "{METHOD_UPPER}\n{PATH_AND_QUERY}\n{TIMESTAMP_UNIX}\n{NONCE}\n{BODY_SHA256_LOWER}"
 /// </summary>
 public static class HmacSignatureHelper
 {
     public const string DefaultDevSecret = "carbonflow-hmac-secret-2026-v1";
 
-    public static string BuildCanonicalPayload(string method, string path, string timestamp)
+    public static string BuildCanonicalPayload(
+        string method,
+        string path,
+        string timestamp,
+        string? nonce = null,
+        string? bodySha256 = null)
     {
         var cleanMethod = (method ?? "GET").Trim().ToUpperInvariant();
         var cleanPath = string.IsNullOrWhiteSpace(path) ? "/" : path.Trim();
-        return $"{cleanMethod}\n{cleanPath}\n{timestamp.Trim()}";
+        var cleanTs = timestamp.Trim();
+        var cleanNonce = nonce?.Trim() ?? string.Empty;
+        var cleanBodyHash = bodySha256?.Trim().ToLowerInvariant() ?? string.Empty;
+
+        if (cleanNonce.Length == 0 && cleanBodyHash.Length == 0)
+        {
+            return $"{cleanMethod}\n{cleanPath}\n{cleanTs}";
+        }
+
+        return $"{cleanMethod}\n{cleanPath}\n{cleanTs}\n{cleanNonce}\n{cleanBodyHash}";
     }
 
-    public static byte[] ComputeSignatureBytes(string secret, string method, string path, string timestamp)
+    public static byte[] ComputeSignatureBytes(
+        string secret,
+        string method,
+        string path,
+        string timestamp,
+        string? nonce = null,
+        string? bodySha256 = null)
     {
-        var payload = BuildCanonicalPayload(method, path, timestamp);
+        var payload = BuildCanonicalPayload(method, path, timestamp, nonce, bodySha256);
         return HMACSHA256.HashData(
             Encoding.UTF8.GetBytes(secret),
             Encoding.UTF8.GetBytes(payload));
     }
 
-    public static string ComputeSignatureHex(string secret, string method, string path, string timestamp)
+    public static string ComputeSignatureHex(
+        string secret,
+        string method,
+        string path,
+        string timestamp,
+        string? nonce = null,
+        string? bodySha256 = null)
     {
-        var bytes = ComputeSignatureBytes(secret, method, path, timestamp);
+        var bytes = ComputeSignatureBytes(secret, method, path, timestamp, nonce, bodySha256);
         return Convert.ToHexStringLower(bytes);
     }
 
@@ -42,7 +70,9 @@ public static class HmacSignatureHelper
         string? timestampHeader,
         string? signatureHex,
         long? nowUnixSeconds = null,
-        int maxSkewSeconds = 300)
+        int maxSkewSeconds = 300,
+        string? nonce = null,
+        string? bodySha256 = null)
     {
         if (string.IsNullOrWhiteSpace(timestampHeader) || string.IsNullOrWhiteSpace(signatureHex))
         {
@@ -70,7 +100,7 @@ public static class HmacSignatureHelper
             return new HmacValidationResult(false, "Assinatura X-Signature malformada (hexadecimal inválido).");
         }
 
-        var expectedBytes = ComputeSignatureBytes(secret, method, path, timestampHeader.Trim());
+        var expectedBytes = ComputeSignatureBytes(secret, method, path, timestampHeader.Trim(), nonce, bodySha256);
 
         if (!CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes))
         {
