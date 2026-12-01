@@ -16,6 +16,10 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { Toaster, toast as sonnerToast } from 'sonner';
 import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
+import {
+  BotanicalCornerLeaves,
+  CartoonIllustrationFrame,
+} from '@/components/ui/NatureArtwork';
 import { SidebarNav, NavigationTab } from '@/components/SidebarNav';
 import { HowItWorksView } from '@/components/HowItWorksView';
 import { UploadDropzone } from '@/components/UploadDropzone';
@@ -650,8 +654,8 @@ export function App() {
 
       {/* Right Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Clean Minimalist Top Header */}
-        <header className="sticky top-0 z-[500] h-16 border-b border-slate-200/70 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between gap-3 transition-colors">
+        {/* Clean Botanical Top Header */}
+        <header className="sticky top-0 z-[500] h-16 border-b border-[#D6E4D1] dark:border-[#1B3F31] bg-white/85 dark:bg-[#0B2018]/90 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between gap-3 transition-colors">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
             <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
             <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -876,6 +880,52 @@ export function App() {
               {/* 1. VISÃO GERAL */}
               {activeTab === 'overview' && (
                 <>
+                  {/* Banner Ilustrado Natureza & Missão */}
+                  <Card className="relative overflow-hidden rounded-3xl p-5 sm:p-6 subtle-dot-grid">
+                    <BotanicalCornerLeaves className="absolute -top-2 -right-2 w-28 h-28" />
+                    <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 items-center gap-5">
+                      <div className="lg:col-span-8 space-y-2.5">
+                        <Badge variant="sage">
+                          Logística Limpa &amp; Combate ao Desperdício
+                        </Badge>
+                        <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#11241A] dark:text-white tracking-tight">
+                          Cada devolução auditada e cada carga resgatada mantêm
+                          mais alimento no destino certo e mais árvores em pé.
+                        </h2>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+                          Acompanhe abaixo as divergências fiscais, as cargas
+                          críticas na doca e a redução real de emissões a partir
+                          dos seus XMLs.
+                        </p>
+                        <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => setActiveTab('ingestion')}
+                          >
+                            Importar Notas (.ZIP)
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setActiveTab('how-it-works')}
+                          >
+                            <BookOpen className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                            Ver Como Funciona
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="lg:col-span-4">
+                        <CartoonIllustrationFrame
+                          src="/illustrations/forest-impact-banner.jpg"
+                          alt="Ilustração cartoon de floresta verde viva e rio limpo sob o sol"
+                          aspectClass="aspect-[16/9]"
+                          badgeText="Impacto ambiental auditável"
+                        />
+                      </div>
+                    </div>
+                  </Card>
+
                   <KpiSummary
                     kpis={kpiSummary}
                     activeSimulationsCount={

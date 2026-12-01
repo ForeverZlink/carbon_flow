@@ -22,13 +22,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', isLoading = false, disabled, children, ...props }, ref) => {
     const variants = {
       primary:
-        'bg-slate-950 text-white hover:bg-slate-800 active:bg-slate-900 border border-slate-950 shadow-subtle dark:bg-emerald-600 dark:border-emerald-500/30 dark:hover:bg-emerald-500',
+        'bg-[#15803D] text-white hover:bg-[#166534] active:bg-[#14532D] border border-[#14532D]/30 shadow-subtle dark:bg-emerald-600 dark:border-emerald-400/30 dark:hover:bg-emerald-500',
       secondary:
-        'bg-emerald-50 text-emerald-800 hover:bg-emerald-100/80 border border-emerald-200/80 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800/70 dark:hover:bg-emerald-900/70',
+        'bg-[#E6F4EA] text-[#14532D] hover:bg-[#D4ECD9] border border-[#B7DFC2] dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800/70 dark:hover:bg-emerald-900/70',
       outline:
-        'bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-300/90 hover:text-slate-950 border border-slate-200/90 shadow-subtle dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white',
+        'bg-white text-slate-800 hover:bg-[#F3F7F0] hover:border-emerald-700/30 hover:text-[#14532D] border border-[#D5E2D0] shadow-subtle dark:bg-[#0D231B] dark:text-slate-200 dark:border-[#1D4435] dark:hover:bg-[#133227] dark:hover:text-white',
       ghost:
-        'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
+        'bg-transparent text-slate-600 hover:bg-emerald-950/[0.06] hover:text-[#14532D] dark:text-slate-300 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200',
       danger:
         'bg-crimson-600 text-white hover:bg-crimson-700 border border-crimson-700/20 shadow-subtle',
     };
@@ -109,7 +109,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-2xl border border-slate-200/80 bg-white text-slate-900 shadow-subtle dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 transition-all',
+        'rounded-2xl border border-[#D7E4D2] bg-white/95 text-slate-900 shadow-subtle dark:border-[#1B3F31] dark:bg-[#0D231B]/95 dark:text-slate-100 transition-all',
         className
       )}
       {...props}

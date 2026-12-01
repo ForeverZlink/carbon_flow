@@ -104,7 +104,7 @@ export const ExecutiveRoiCalculator: React.FC<ExecutiveRoiCalculatorProps> = ({
   }, [faturamentoMensalBrl, taxaDevolucaoPct, mensalidadeSaasBrl]);
 
   return (
-    <Card className="rounded-3xl p-6 sm:p-7 space-y-5 bg-slate-950 text-white border-slate-900 dark:bg-slate-900 dark:border-slate-800 shadow-elevated">
+    <Card className="relative overflow-hidden rounded-3xl p-6 sm:p-7 space-y-5 bg-gradient-to-br from-[#0E2E20] via-[#0B2419] to-[#071811] text-white border-[#1E4D38] dark:bg-[#0B2219] dark:border-[#1E4D38] shadow-elevated">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">

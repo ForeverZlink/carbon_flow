@@ -25,6 +25,10 @@ import {
   DialogContent,
   StatePanel,
 } from '@/components/ui/primitives';
+import {
+  BotanicalCornerLeaves,
+  CartoonIllustrationFrame,
+} from '@/components/ui/NatureArtwork';
 import { TELEMETRY_SAMPLE_FILES } from '@/data/mockCarbonData';
 import { FiscalAuditRecord } from '@/types/carbon';
 import {
@@ -337,8 +341,18 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Área de Upload de Lote XML/ZIP */}
-      <Card className="p-6 sm:p-8">
-        <div className="max-w-2xl mx-auto text-center space-y-4">
+      <Card className="relative overflow-hidden p-6 sm:p-8 subtle-dot-grid">
+        <BotanicalCornerLeaves className="absolute -top-2 -right-2 w-32 h-32" />
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-7 items-center">
+          <div className="lg:col-span-5 hidden lg:block">
+            <CartoonIllustrationFrame
+              src="/illustrations/step-xml-audit.jpg"
+              alt="Ilustração cartoon de notas fiscais se transformando em folhas verdes e escudo de auditoria"
+              aspectClass="aspect-[4/3]"
+              badgeText="Notas fiscais → Impacto positivo"
+            />
+          </div>
+        <div className="lg:col-span-7 text-center space-y-4">
           <div className="flex flex-wrap items-center justify-center gap-2">
             <Badge variant="sage" className="py-1 px-3">
               <FileText className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
@@ -536,6 +550,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               className="text-left"
             />
           )}
+        </div>
         </div>
 
         {/* Barra de Progresso (API Real e Mock) */}
