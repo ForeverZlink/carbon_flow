@@ -390,19 +390,21 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
                 fileInputRef.current?.click();
               }
             }}
-            className={`mt-4 cursor-pointer rounded-xl border border-dashed p-7 transition-colors ${
+            className={`mt-4 cursor-pointer rounded-2xl border border-dashed p-8 transition-all duration-200 group ${
               isDragging
-                ? 'border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/30'
-                : 'border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:border-emerald-600/70'
+                ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/35 ring-4 ring-emerald-500/10 scale-[1.01]'
+                : 'border-slate-300/90 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:border-emerald-500/70 hover:bg-slate-50 dark:hover:bg-slate-800/60'
             }`}
           >
-            <UploadCloud className="h-8 w-8 text-emerald-700 dark:text-emerald-400 mx-auto mb-2.5" />
-            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 bg-white dark:bg-slate-900 shadow-subtle transition-transform duration-200 group-hover:-translate-y-0.5">
+              <UploadCloud className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               {isApiMode
                 ? 'Clique ou solte um arquivo .ZIP com XMLs fiscais'
                 : 'Clique ou solte arquivos XML / ZIP aqui'}
             </p>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               NF-e Mod. 55 (Saída e Devolução) e CT-e Mod. 57
             </p>
           </div>
@@ -412,14 +414,10 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
               <Button
                 variant="primary"
                 size="md"
-                disabled={isProcessing}
+                isLoading={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
               >
-                {isProcessing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <FileArchive className="h-4 w-4" />
-                )}
+                {!isProcessing && <FileArchive className="h-4 w-4 text-emerald-400 dark:text-white" />}
                 {isProcessing
                   ? 'Enviando .ZIP para API...'
                   : 'Selecionar .ZIP para API'}
@@ -429,7 +427,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
                 <Button
                   variant="primary"
                   size="md"
-                  disabled={isProcessing}
+                  isLoading={isProcessing}
                   onClick={() =>
                     queueForConfirmation(
                       null,
@@ -437,10 +435,10 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
                     )
                   }
                 >
-                  <FileArchive className="h-4 w-4" />
+                  {!isProcessing && <FileArchive className="h-4 w-4 text-emerald-400 dark:text-white" />}
                   {isProcessing
                     ? 'Cruzando Notas...'
-                    : 'Testar Lote de Devoluções FLV (.ZIP)'}
+                    : 'Testar Lote de Devoluções (.ZIP)'}
                 </Button>
 
                 {hasUploadedExtraBatch && !isProcessing && (

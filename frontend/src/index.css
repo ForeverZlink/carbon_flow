@@ -37,6 +37,25 @@
     #020617;
 }
 
+.subtle-dot-grid {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.065) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.dark .subtle-dot-grid {
+  background-image: radial-gradient(rgba(241, 245, 249, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Custom Leaflet Clean Corporate Overrides */
 .leaflet-container {
   font-family: 'Inter', system-ui, -apple-system, sans-serif !important;

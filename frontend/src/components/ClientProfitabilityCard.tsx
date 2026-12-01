@@ -7,7 +7,7 @@ import {
   Building2,
 } from 'lucide-react';
 import jsPDF from 'jspdf';
-import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
+import { Badge, Button, Card, Skeleton, StatePanel } from '@/components/ui/primitives';
 import { FiscalLineageBlock } from '@/types/efEntities';
 import { formatCurrency, formatNumber } from '@/lib/utils';
 
@@ -342,11 +342,21 @@ export const ClientProfitabilityCard: React.FC<
       </div>
 
       {loading ? (
-        <div className="p-6">
-          <StatePanel
-            variant="loading"
-            title="Calculando rentabilidade por cliente..."
-          />
+        <div className="p-5 space-y-3">
+          {[1, 2, 3, 4].map((idx) => (
+            <div
+              key={idx}
+              className="flex items-center justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800 last:border-0"
+            >
+              <div className="space-y-1.5 flex-1">
+                <Skeleton className="h-3.5 w-48 max-w-full" />
+                <Skeleton className="h-2.5 w-32" />
+              </div>
+              <Skeleton className="h-4 w-20 hidden sm:block" />
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-6 w-24 rounded-full" />
+            </div>
+          ))}
         </div>
       ) : rows.length === 0 ? (
         <div className="p-6">

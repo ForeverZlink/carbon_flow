@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import {
   FileSpreadsheet,
   FileText,
-  CheckCircle2,
   PlusCircle,
   Sparkles,
   ArrowRight,
@@ -10,12 +9,15 @@ import {
   Sun,
   Moon,
   RefreshCw,
-  AlertCircle,
   ChevronDown,
+  BookOpen,
+  ChevronRight,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Toaster, toast as sonnerToast } from 'sonner';
 import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
 import { SidebarNav, NavigationTab } from '@/components/SidebarNav';
+import { HowItWorksView } from '@/components/HowItWorksView';
 import { UploadDropzone } from '@/components/UploadDropzone';
 import { KpiSummary } from '@/components/KpiSummary';
 import { CarbonMap } from '@/components/CarbonMap';
@@ -96,6 +98,11 @@ const TAB_META: Record<NavigationTab, { title: string; subtitle: string }> = {
     subtitle:
       'Veja quanto tempo falta para a carga estragar e quais locais próximos podem comprar ou receber o alimento.',
   },
+  'how-it-works': {
+    title: 'Como Funciona',
+    subtitle:
+      'Entenda em poucos segundos o fluxo completo, os diferenciais operacionais e a arquitetura da plataforma.',
+  },
   parameters: {
     title: 'Configurações & Fatores',
     subtitle:
@@ -146,10 +153,6 @@ export function App() {
     string | null
   >(null);
   const [auditFocusDivergences, setAuditFocusDivergences] = useState(false);
-  const [toast, setToast] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
 
   // Dark mode state (persisted)
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -215,10 +218,11 @@ export function App() {
 
   const showToast = useCallback(
     (message: string, type: 'success' | 'error' = 'success') => {
-      setToast({ type, message });
-      setTimeout(() => {
-        setToast((prev) => (prev?.message === message ? null : prev));
-      }, 4200);
+      if (type === 'error') {
+        sonnerToast.error(message);
+      } else {
+        sonnerToast.success(message);
+      }
     },
     []
   );
@@ -648,20 +652,55 @@ export function App() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean Minimalist Top Header */}
         <header className="sticky top-0 z-[500] h-16 border-b border-slate-200/70 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between gap-3 transition-colors">
-          <div className="flex items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
             <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
             <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
               {HEADQUARTERS_PLANT.razaoSocial}
             </span>
-            <span className="hidden xl:inline text-slate-300 dark:text-slate-700">
-              •
-            </span>
-            <span className="hidden xl:inline truncate">
-              {HEADQUARTERS_PLANT.nome}
+            <ChevronRight className="hidden md:inline h-3.5 w-3.5 text-slate-300 dark:text-slate-700 shrink-0" />
+            <span className="hidden md:inline font-medium text-slate-600 dark:text-slate-300 truncate">
+              {currentMeta.title}
             </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Pílula discreta de status da fonte de dados */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('parameters')}
+              title="Alterar fonte de dados ou conexão com a API"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  !isApiMode
+                    ? 'bg-amber-500'
+                    : apiError
+                    ? 'bg-crimson-500'
+                    : 'bg-emerald-500'
+                }`}
+              />
+              <span>
+                {!isApiMode
+                  ? 'Modo Demo'
+                  : apiError
+                  ? 'API Offline'
+                  : 'API .NET'}
+              </span>
+            </button>
+
+            {activeTab !== 'how-it-works' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setActiveTab('how-it-works')}
+                className="hidden lg:inline-flex"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Como Funciona</span>
+              </Button>
+            )}
+
             {/* Alternar Modo Claro / Escuro */}
             <button
               type="button"
@@ -670,7 +709,7 @@ export function App() {
                 darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'
               }
               title={darkMode ? 'Modo Claro' : 'Modo Escuro'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all active:scale-95 cursor-pointer"
             >
               {darkMode ? (
                 <Sun className="h-3.5 w-3.5" />
@@ -693,31 +732,37 @@ export function App() {
                 <ChevronDown className="h-3 w-3 text-slate-400" />
               </Button>
 
-              {exportMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-full mt-2 z-[950] w-52 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-elevated space-y-0.5"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleExportPDF}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              <AnimatePresence>
+                {exportMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ duration: 0.14 }}
+                    role="menu"
+                    className="absolute right-0 top-full mt-2 z-[950] w-52 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-elevated space-y-0.5"
                   >
-                    <FileText className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Exportar Laudo (.PDF)
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleExportXLSX}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Exportar Planilha (.XLSX)
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportPDF}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      Exportar Laudo (.PDF)
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportXLSX}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      Exportar Planilha (.XLSX)
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* Ação principal única do cabeçalho */}
@@ -733,30 +778,19 @@ export function App() {
           </div>
         </header>
 
-        {/* Subtle Toast Notification */}
-        <AnimatePresence>
-          {toast && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              role={toast.type === 'error' ? 'alert' : 'status'}
-              className={`fixed top-20 right-6 z-[900] rounded-2xl px-4 py-3 text-xs font-medium text-white shadow-elevated flex items-center gap-2.5 max-w-md ${
-                toast.type === 'error' ? 'bg-crimson-600' : 'bg-slate-950 dark:bg-slate-800'
-              }`}
-            >
-              {toast.type === 'error' ? (
-                <AlertCircle className="h-4 w-4 text-white shrink-0" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-              )}
-              <span>{toast.message}</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* Notificações empilháveis estilo Vercel / Linear */}
+        <Toaster
+          position="top-right"
+          richColors
+          closeButton
+          theme={darkMode ? 'dark' : 'light'}
+          toastOptions={{
+            className: 'font-sans text-xs rounded-2xl shadow-elevated',
+          }}
+        />
 
         {/* Main Workspace */}
-        <main className="flex-1 p-5 sm:p-8 lg:p-10 max-w-[1380px] w-full mx-auto space-y-6">
+        <main className="flex-1 p-4 sm:p-7 lg:p-10 max-w-[1380px] w-full mx-auto space-y-7">
           {/* Clean Page Header */}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -779,16 +813,14 @@ export function App() {
                   Exportar Laudo ESG (PDF)
                 </Button>
               )}
-              {isApiMode && (
+              {isApiMode && activeTab !== 'how-it-works' && (
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={apiLoading}
+                  isLoading={apiLoading}
                   onClick={() => void loadApiDashboardData()}
                 >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${apiLoading ? 'animate-spin' : ''}`}
-                  />
+                  {!apiLoading && <RefreshCw className="h-3.5 w-3.5" />}
                   Atualizar da API
                 </Button>
               )}
@@ -796,7 +828,11 @@ export function App() {
           </div>
 
           {/* Banner de erro global quando em modo API Real e a API está indisponível */}
-          {isApiMode && apiError && activeTab !== 'audit' && activeTab !== 'parameters' && (
+          {isApiMode &&
+            apiError &&
+            activeTab !== 'audit' &&
+            activeTab !== 'parameters' &&
+            activeTab !== 'how-it-works' && (
             <StatePanel
               variant="error"
               compact
@@ -1091,7 +1127,12 @@ export function App() {
                 />
               )}
 
-              {/* 5. CONFIGURAÇÕES & PARÂMETROS */}
+              {/* 5. COMO FUNCIONA */}
+              {activeTab === 'how-it-works' && (
+                <HowItWorksView onNavigateTab={(tab) => setActiveTab(tab)} />
+              )}
+
+              {/* 6. CONFIGURAÇÕES & PARÂMETROS */}
               {activeTab === 'parameters' && (
                 <div className="space-y-6">
                   <Card className="p-4 flex flex-wrap items-center justify-between gap-3">

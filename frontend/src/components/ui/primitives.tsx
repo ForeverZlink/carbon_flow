@@ -15,17 +15,18 @@ import { cn } from '@/lib/utils';
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
+  isLoading?: boolean;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = 'primary', size = 'md', ...props }, ref) => {
+  ({ className, variant = 'primary', size = 'md', isLoading = false, disabled, children, ...props }, ref) => {
     const variants = {
       primary:
         'bg-slate-950 text-white hover:bg-slate-800 active:bg-slate-900 border border-slate-950 shadow-subtle dark:bg-emerald-600 dark:border-emerald-500/30 dark:hover:bg-emerald-500',
       secondary:
         'bg-emerald-50 text-emerald-800 hover:bg-emerald-100/80 border border-emerald-200/80 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800/70 dark:hover:bg-emerald-900/70',
       outline:
-        'bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-950 border border-slate-200/90 shadow-subtle dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white',
+        'bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-300/90 hover:text-slate-950 border border-slate-200/90 shadow-subtle dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white',
       ghost:
         'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
       danger:
@@ -41,18 +42,39 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <button
         ref={ref}
+        disabled={disabled || isLoading}
+        aria-busy={isLoading || undefined}
         className={cn(
-          'inline-flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/50 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-950 disabled:opacity-50 disabled:pointer-events-none select-none cursor-pointer',
+          'inline-flex items-center justify-center transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/50 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-950 disabled:opacity-50 disabled:pointer-events-none select-none cursor-pointer',
           variants[variant],
           sizes[size],
           className
         )}
         {...props}
-      />
+      >
+        {isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />}
+        {children}
+      </button>
     );
   }
 );
 Button.displayName = 'Button';
+
+export function Skeleton({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        'animate-pulse rounded-lg bg-slate-200/75 dark:bg-slate-800/80',
+        className
+      )}
+      {...props}
+    />
+  );
+}
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   variant?: 'emerald' | 'sage' | 'slate' | 'amber' | 'crimson' | 'outline';
@@ -239,14 +261,16 @@ export const StatePanel: React.FC<StatePanelProps> = ({
     <div
       role={variant === 'error' ? 'alert' : 'status'}
       className={cn(
-        'rounded-xl border p-8 text-center flex flex-col items-center justify-center gap-2.5',
+        'rounded-2xl border p-8 sm:p-10 text-center flex flex-col items-center justify-center gap-3',
         styles[variant],
         className
       )}
     >
-      <Icon className={cn('h-6 w-6', iconClass)} />
+      <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 shadow-subtle">
+        <Icon className={cn('h-5 w-5', iconClass)} />
+      </div>
       <div className="max-w-md space-y-1">
-        <p className="text-sm font-semibold">{title}</p>
+        <p className="text-sm font-semibold tracking-tight">{title}</p>
         {description && (
           <p className="text-xs opacity-80 leading-relaxed">{description}</p>
         )}

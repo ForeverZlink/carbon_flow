@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -14,7 +15,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { Card, StatePanel } from '@/components/ui/primitives';
+import { Card, Skeleton, StatePanel } from '@/components/ui/primitives';
 import { SupplierNode, MonthlyTrendPoint } from '@/types/carbon';
 import { formatNumber } from '@/lib/utils';
 
@@ -68,17 +69,36 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   if (loading) {
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <Card className="lg:col-span-7 p-6">
-          <StatePanel
-            variant="loading"
-            title="Carregando comparativo de emissões..."
-          />
+        <Card className="lg:col-span-7 p-6 space-y-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-56" />
+              <Skeleton className="h-3 w-72 max-w-full" />
+            </div>
+            <Skeleton className="h-8 w-44 rounded-xl" />
+          </div>
+          <div className="h-[250px] flex items-end justify-between gap-3 pt-6 px-2">
+            {[55, 82, 40, 92, 68, 48].map((h, i) => (
+              <Skeleton
+                key={i}
+                className="flex-1 rounded-t-xl"
+                style={{ height: `${h}%` }}
+              />
+            ))}
+          </div>
         </Card>
-        <Card className="lg:col-span-5 p-6">
-          <StatePanel
-            variant="loading"
-            title="Carregando causas de devolução..."
-          />
+        <Card className="lg:col-span-5 p-6 space-y-6">
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-3 w-64 max-w-full" />
+          </div>
+          <div className="h-[250px] flex flex-col items-center justify-center gap-4">
+            <Skeleton className="h-36 w-36 rounded-full" />
+            <div className="w-full space-y-2">
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-4/5" />
+            </div>
+          </div>
         </Card>
       </div>
     );
@@ -102,29 +122,33 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             </p>
           </div>
 
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5">
-            <button
-              type="button"
-              onClick={() => setChartView('stacked')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                chartView === 'stacked'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-subtle'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Por Rota
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartView('trend')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                chartView === 'trend'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-subtle'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Evolução Mensal
-            </button>
+          <div className="inline-flex rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800 p-1">
+            {(['stacked', 'trend'] as const).map((mode) => {
+              const active = chartView === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setChartView(mode)}
+                  className={`relative px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    active
+                      ? 'text-slate-950 dark:text-white'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="analytics-chart-toggle"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-subtle"
+                    />
+                  )}
+                  <span className="relative z-10">
+                    {mode === 'stacked' ? 'Por Rota' : 'Evolução Mensal'}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

@@ -7,7 +7,7 @@ import {
   ArrowUpRight,
   Info,
 } from 'lucide-react';
-import { Card } from '@/components/ui/primitives';
+import { Card, Skeleton } from '@/components/ui/primitives';
 import { KpiSummaryData } from '@/types/carbon';
 import { EvidenceNumber } from '@/components/EvidenceNumber';
 import { obterParametrosSincrono } from '@/api/carbonApi';
@@ -31,10 +31,15 @@ export const KpiSummary: React.FC<KpiSummaryProps> = ({
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         {[1, 2, 3, 4].map((idx) => (
-          <Card key={idx} className="p-5 space-y-4 animate-pulse">
-            <div className="h-3.5 w-32 rounded bg-slate-200 dark:bg-slate-800" />
-            <div className="h-8 w-36 rounded bg-slate-200 dark:bg-slate-800" />
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 h-3 w-full rounded bg-slate-100 dark:bg-slate-800/70" />
+          <Card key={idx} className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-8 w-8 rounded-xl" />
+            </div>
+            <Skeleton className="h-8 w-36" />
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+              <Skeleton className="h-3 w-full" />
+            </div>
           </Card>
         ))}
       </div>

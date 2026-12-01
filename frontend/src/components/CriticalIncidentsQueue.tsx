@@ -6,7 +6,7 @@ import {
   Clock,
   PlusCircle,
 } from 'lucide-react';
-import { Badge, Button, Card, StatePanel } from '@/components/ui/primitives';
+import { Badge, Button, Card, Skeleton, StatePanel } from '@/components/ui/primitives';
 import { RefusedLoadIncident } from '@/types/carbon';
 import { getAiClassificationLabel } from '@/components/TriageModal';
 import { formatCurrency, formatInteger, formatNumber } from '@/lib/utils';
@@ -55,11 +55,27 @@ export const CriticalIncidentsQueue: React.FC<CriticalIncidentsQueueProps> = ({
       </div>
 
       {loading ? (
-        <StatePanel
-          variant="loading"
-          title="Carregando cargas e recusas da API..."
-          description="Buscando blocos de auditoria ativos e devoluções pendentes."
-        />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[1, 2].map((n) => (
+            <div
+              key={n}
+              className="rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-2 flex-1">
+                  <Skeleton className="h-3.5 w-44" />
+                  <Skeleton className="h-3 w-56 max-w-full" />
+                </div>
+                <Skeleton className="h-5 w-20 rounded-full" />
+              </div>
+              <Skeleton className="h-14 w-full rounded-xl" />
+              <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-8 w-28 rounded-xl" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : incidents.length === 0 ? (
         <StatePanel
           variant="empty"
@@ -84,10 +100,10 @@ export const CriticalIncidentsQueue: React.FC<CriticalIncidentsQueueProps> = ({
             return (
               <div
                 key={inc.id}
-                className={`rounded-xl border p-4 transition-colors flex flex-col justify-between gap-3.5 ${
+                className={`rounded-2xl border p-4 transition-all flex flex-col justify-between gap-3.5 ${
                   isMitigated
-                    ? 'border-emerald-300 dark:border-emerald-800/80 bg-emerald-50/30 dark:bg-emerald-950/20'
-                    : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 hover:border-slate-300 dark:hover:border-slate-700'
+                    ? 'border-emerald-300/90 dark:border-emerald-800/80 bg-emerald-50/30 dark:bg-emerald-950/20'
+                    : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-subtle'
                 }`}
               >
                 <div className="space-y-2.5">
